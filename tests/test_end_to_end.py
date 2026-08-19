@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
+import torch
 import yaml
 
 from tinyllm.checkpoint import load_checkpoint
@@ -21,6 +23,8 @@ def _write_config(tmp_path: Path, *, max_steps: int) -> Path:
             "train_files": [str(corpus)],
             "validation_fraction": 0.2,
             "add_eos_between_documents": True,
+            "cache_enabled": True,
+            "cache_dir": str(tmp_path / "token-cache"),
         },
         "tokenizer": {
             "type": "char",
@@ -58,7 +62,11 @@ def test_train_resume_evaluate_and_generate(tmp_path: Path) -> None:
     assert load_checkpoint(checkpoint_path)["step"] == 2
 
     config_path = _write_config(tmp_path, max_steps=3)
-    resumed_path = train_experiment(config_path, resume=checkpoint_path)
+    resumed_path = train_experiment(
+        config_path,
+        resume=checkpoint_path,
+        allow_non_exact_resume=True,
+    )
     checkpoint = load_checkpoint(resumed_path)
     assert checkpoint["step"] == 3
     assert checkpoint["tokens_seen"] == 3 * 4 * 4
@@ -87,6 +95,26 @@ def test_train_resume_evaluate_and_generate(tmp_path: Path) -> None:
     )
     assert first.token_ids == second.token_ids
     assert first.text.startswith("模型")
+
+    legacy_payload = copy.deepcopy(checkpoint)
+    legacy_payload["format_version"] = 1
+    legacy_payload.pop("data_fingerprint")
+    legacy_payload.pop("resume_signature")
+    legacy_payload["config"]["data"].pop("cache_enabled")
+    legacy_payload["config"]["data"].pop("cache_dir")
+    legacy_path = tmp_path / "legacy-v0.1.pt"
+    torch.save(legacy_payload, legacy_path)
+
+    legacy_metrics = evaluate_checkpoint(legacy_path, device_name="cpu", max_batches=1)
+    legacy_generation = generate_from_checkpoint(
+        legacy_path,
+        "模型",
+        device_name="cpu",
+        max_new_tokens=2,
+        greedy=True,
+    )
+    assert legacy_metrics["step"] == 3
+    assert len(legacy_generation.new_token_ids) == 2
 
 
 def test_byte_bpe_replaces_character_tokenizer_without_pipeline_changes(

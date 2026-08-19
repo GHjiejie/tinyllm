@@ -4,17 +4,20 @@ TinyLLM is a small, readable decoder-only language model implemented from scratc
 
 The project deliberately implements its own character tokenizer, byte-level BPE trainer, shifted-token dataset, causal multi-head attention, GPT blocks, training loop, checkpoint format, and sampling code. It does not use Hugging Face Transformers, Hugging Face Tokenizers, `torch.nn.Transformer`, or fused attention for the core learning path.
 
-The authoritative scope and acceptance criteria are in [REQUIREMENTS.md](REQUIREMENTS.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), and the v0.2 caching, exact-resume, and KV Cache scope is defined in [docs/PRD-v0.2.md](docs/PRD-v0.2.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## What is included
 
 - Deterministic character and Byte-level BPE tokenizers.
 - Leakage-safe raw-text train/validation splitting.
+- Content-addressed compact token caches backed by read-only NumPy mmap.
 - Reproducible random training batches and deterministic validation batches.
 - Bigram baseline and pre-norm TinyGPT.
 - Explicit Q/K/V projection, causal mask, multi-head attention, and GELU MLP.
 - AdamW, optional warmup/cosine decay, gradient clipping, JSONL metrics, and validation.
-- Portable checkpoints containing model, optimizer, config, tokenizer, RNG, and batch-sampler state.
+- Checkpoint v2 with model, optimizer, tokenizer, data identity, optimization signature, and RNG state.
+- Strict CPU resume tests proving interrupted and continuous training are bitwise identical.
+- TinyGPT KV Cache prefill, incremental decode, and sliding-window rebuild.
 - Greedy, temperature, top-k, and top-p generation.
 - CPU, CUDA, and Apple MPS device selection.
 
@@ -40,6 +43,7 @@ Train the character tokenizer and Bigram baseline on the bundled synthetic corpu
 
 ```bash
 uv run python -m tinyllm.tokenizer.train --config configs/char.yaml
+uv run python -m tinyllm.prepare_data --config configs/char.yaml
 uv run python -m tinyllm.train --config configs/bigram.yaml
 uv run python -m tinyllm.evaluate --checkpoint checkpoints/bigram/latest.pt
 uv run python -m tinyllm.generate \
@@ -61,6 +65,8 @@ uv run python -m tinyllm.generate \
   --top-p 0.95
 ```
 
+TinyGPT generation uses KV Cache by default. Add `--no-kv-cache` to run the full-prefix reference path against the same checkpoint. Bigram automatically uses its original reference path.
+
 Train and inspect Byte-level BPE independently:
 
 ```bash
@@ -71,7 +77,7 @@ uv run python -m tinyllm.tokenizer.train --config configs/byte-bpe.yaml
 
 ## Resume an interrupted run
 
-Checkpoint resume restores optimizer, Python/PyTorch RNG, CUDA RNG when available, and the private training-batch sampler state:
+Checkpoint v2 binds the model to its tokenizer, source-data fingerprint, optimization settings, and private batch-sampler RNG state. With an unchanged config, resume is strict and exact by default:
 
 ```bash
 uv run python -m tinyllm.train \
@@ -79,11 +85,30 @@ uv run python -m tinyllm.train \
   --resume checkpoints/tiny-gpt-smoke/latest.pt
 ```
 
-Increase `training.max_steps` in the config before resuming if the previous run already reached its configured limit. Structural model settings and tokenizer state must still match.
+Changing an optimization-trajectory setting such as `training.max_steps` or the learning rate is intentionally rejected. To continue with such a change, opt into a non-exact continuation:
+
+```bash
+uv run python -m tinyllm.train \
+  --config configs/tiny-gpt-smoke.yaml \
+  --resume checkpoints/tiny-gpt-smoke/latest.pt \
+  --allow-non-exact-resume
+```
+
+This flag does not bypass model, tokenizer, or data-fingerprint checks. v0.1 checkpoints remain usable for evaluation and generation; training from them also requires this explicit non-exact mode.
 
 ## Configuration
 
 Every command uses one YAML experiment file. Unknown fields are rejected to catch misspelled settings. The tokenizer's actual vocabulary size is injected into the model and checked on resume, so a mismatch cannot silently corrupt token IDs.
+
+Token caching is enabled by default and can be configured per experiment:
+
+```yaml
+data:
+  cache_enabled: true
+  cache_dir: artifacts/token-cache
+```
+
+The cache key covers corpus contents, splitting, encoding/cleaning/EOS policy, and complete tokenizer state. The first preparation writes compact little-endian token files plus a manifest; later runs validate and memory-map the same files. Set `cache_enabled: false` to use the in-memory path while retaining data fingerprinting for resume validation.
 
 The bundled configs serve different purposes:
 
@@ -105,7 +130,7 @@ Run the complete CPU test suite:
 uv run pytest
 ```
 
-The tests cover tokenizer round trips, dataset shifting, deterministic batches, logits shape, causal invariance, initial loss, one-batch overfitting, checkpoint equality and resume, all sampling constraints, and exact parameter counting.
+The tests cover tokenizer round trips, dataset shifting, deterministic mmap batches, cache invalidation and corruption recovery, logits shape, causal invariance, one-batch overfitting, checkpoint compatibility, exact resume, KV Cache parity and rebuilds, sampling constraints, and exact parameter counting.
 
 ## Repository layout
 
@@ -115,9 +140,12 @@ data/                    Corpus documentation and a tiny synthetic sample
 src/tinyllm/tokenizer/   Character tokenizer and Byte-level BPE
 src/tinyllm/model/       Bigram, attention, MLP, blocks, and TinyGPT
 src/tinyllm/data.py      Corpus splitting, encoding, and batching
+src/tinyllm/data_cache.py Content fingerprints, binary cache, and mmap loading
+src/tinyllm/prepare_data.py Explicit token-cache preparation CLI
 src/tinyllm/train.py     Optimization, validation, logging, and checkpoint loop
 src/tinyllm/evaluate.py  Deterministic validation CLI
-src/tinyllm/generate.py  Autoregressive sampling CLI
+src/tinyllm/generate.py  Reference and KV-cached autoregressive sampling CLI
+docs/PRD-v0.2.md         v0.2 product requirements and acceptance criteria
 tests/                   Fast correctness and end-to-end tests
 ```
 

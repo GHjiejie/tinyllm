@@ -8,6 +8,8 @@ data:
   encoding: utf-8
   cleaning: none
   add_eos_between_documents: true
+  cache_enabled: true
+  cache_dir: artifacts/token-cache
 
 tokenizer:
   type: byte_bpe

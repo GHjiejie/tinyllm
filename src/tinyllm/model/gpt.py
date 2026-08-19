@@ -6,7 +6,10 @@ import torch
 from torch import nn
 
 from tinyllm.config import ModelConfig
+from tinyllm.model.attention import KVCache
 from tinyllm.model.block import TransformerBlock
+
+PastKeyValues = tuple[KVCache, ...]
 
 
 class TinyGPT(nn.Module):
@@ -32,22 +35,70 @@ class TinyGPT(nn.Module):
         if config.tie_embeddings:
             self.lm_head.weight = self.token_embedding.weight
 
-    def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        *,
+        past_key_values: PastKeyValues | None = None,
+        use_cache: bool = False,
+    ) -> torch.Tensor | tuple[torch.Tensor, PastKeyValues]:
         if input_ids.ndim != 2:
             raise ValueError("input_ids must have shape [B, T]")
-        _, sequence_length = input_ids.shape
-        if sequence_length > self.config.context_length:
+        batch_size, sequence_length = input_ids.shape
+        if sequence_length <= 0:
+            raise ValueError("input_ids sequence length must be positive")
+        if past_key_values is not None and not use_cache:
+            raise ValueError("past_key_values requires use_cache=True")
+        layer_caches, past_length = self._validate_past_key_values(
+            past_key_values, batch_size=batch_size
+        )
+        total_length = past_length + sequence_length
+        if total_length > self.config.context_length:
             raise ValueError(
-                f"Sequence length {sequence_length} exceeds context length "
-                f"{self.config.context_length}"
+                f"Cached plus current sequence length {total_length} exceeds "
+                f"context length {self.config.context_length}"
             )
-        positions = torch.arange(sequence_length, device=input_ids.device)
+        positions = torch.arange(past_length, total_length, device=input_ids.device)
         hidden = self.token_embedding(input_ids) + self.position_embedding(positions)
         hidden = self.embedding_dropout(hidden)
-        for block in self.blocks:
-            hidden = block(hidden)
+        updated_caches: list[KVCache] = []
+        for block, layer_cache in zip(self.blocks, layer_caches, strict=True):
+            block_result = block(
+                hidden,
+                past_key_value=layer_cache,
+                use_cache=use_cache,
+            )
+            if use_cache:
+                hidden, updated_cache = block_result
+                updated_caches.append(updated_cache)
+            else:
+                hidden = block_result
         hidden = self.final_norm(hidden)
-        return self.lm_head(hidden)
+        logits = self.lm_head(hidden)
+        if use_cache:
+            return logits, tuple(updated_caches)
+        return logits
+
+    def _validate_past_key_values(
+        self,
+        past_key_values: PastKeyValues | None,
+        *,
+        batch_size: int,
+    ) -> tuple[tuple[KVCache | None, ...], int]:
+        if past_key_values is None:
+            return tuple(None for _ in self.blocks), 0
+        if len(past_key_values) != len(self.blocks):
+            raise ValueError("past_key_values must contain one cache per layer")
+        lengths: set[int] = set()
+        for key, value in past_key_values:
+            if key.shape != value.shape or key.ndim != 4:
+                raise ValueError("Each layer cache must contain matching 4D K/V")
+            if key.shape[0] != batch_size:
+                raise ValueError("Layer cache batch size does not match input")
+            lengths.add(int(key.shape[2]))
+        if len(lengths) != 1:
+            raise ValueError("All layer caches must have the same sequence length")
+        return tuple(past_key_values), lengths.pop()
 
     @staticmethod
     def _initialize_weights(module: nn.Module) -> None:

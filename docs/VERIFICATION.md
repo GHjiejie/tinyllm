@@ -1,6 +1,6 @@
 # TinyLLM verification record
 
-This document maps the stable-version requirements in `REQUIREMENTS.md` to durable implementation and test evidence. Modern architecture experiments in M4 are intentionally post-stable extensions and are not part of the v0.1 completion gate.
+This document maps the v0.1 baseline in `REQUIREMENTS.md` and the v0.2 scope in `docs/PRD-v0.2.md` to durable implementation and test evidence. Modern architecture experiments in M4 remain outside both completion gates.
 
 ## Automated gates
 
@@ -11,12 +11,62 @@ Verified on 2026-08-20 with Python 3.13.11 and PyTorch 2.13.0:
 | Dependency lock | `uv lock --check` passed |
 | Formatting | `ruff format --check .` passed |
 | Lint | `ruff check .` passed |
-| Unit/integration tests | 32 passed |
-| Statement coverage | 86% overall; Attention 91%; TinyGPT 93%; Byte-BPE 91% |
-| Package build | Source distribution and wheel built successfully |
-| Console entry points | Tokenizer, train, evaluate, and generate help commands passed |
+| Unit/integration tests | 45 passed |
+| Statement coverage | 86% overall; data cache 91%; TinyGPT 92%; Byte-BPE 91% |
+| Package build | v0.2.0 source distribution and wheel built successfully |
+| Console entry points | Tokenizer, prepare-data, train, evaluate, and generate help commands passed |
+| Diff integrity | `git diff --check` passed |
 
-## Requirement traceability
+## v0.2 requirement traceability
+
+| Requirement | Implementation evidence | Verification evidence |
+| --- | --- | --- |
+| V02-DAT-001 | Canonical source, split-policy, EOS-policy, and tokenizer hashing in `data_cache.py` | Content, path-independence, and tokenizer-invalidation tests |
+| V02-CACHE-001 | Fingerprint directory and manifest schema in `data_cache.py` | Cache-build and manifest test; real CLI smoke run |
+| V02-CACHE-002 | Compact little-endian dtype selection, read-only memmap, sampled-window conversion | Dtype-boundary and mmap-batch tests |
+| V02-CACHE-003 | Same-directory temporary files, atomic replace, manifest-last commit, load validation | Corrupted-binary rebuild test |
+| V02-CACHE-004 | `DataConfig` cache fields and `tinyllm-prepare-data` entry point | Config compatibility tests and two-pass CLI smoke run |
+| V02-RES-001 | Checkpoint format v2, `data_fingerprint`, `resume_signature`, batch RNG state | Checkpoint round-trip and exact-resume tests |
+| V02-RES-002 | Ordered pre-load validation in `train_experiment` | Config-drift and data-drift rejection test |
+| V02-RES-003 | Full RNG restoration plus controlled `stop_after_step` interruption | Continuous/interrupted recursive `torch.equal` test |
+| V02-RES-004 | `--allow-non-exact-resume` with data identity retained | Signature override, data rejection, and legacy-resume tests |
+| V02-KV-001 | Past K/V validation, concatenation, and offset causal mask in `attention.py` | Prefill, decode, shape, and invalid-cache tests |
+| V02-KV-002 | Layer-wise `PastKeyValues` and absolute position offsets in `gpt.py` | Ordinary-forward and cached-forward parity tests |
+| V02-KV-003 | Prefill, single-token decode, and full-window rebuild in `generate.py` | Greedy parity, work reduction, and rebuild tests |
+| V02-KV-004 | Generation statistics and `--no-kv-cache` | Cached/reference integration test and real work comparison |
+
+## v0.2 acceptance-test traceability
+
+| Acceptance item | Test evidence |
+| --- | --- |
+| V02-TST-001 Cache first build | `test_cache_build_hit_manifest_and_mmap_batches` |
+| V02-TST-002 Cache hit | `test_cache_build_hit_manifest_and_mmap_batches` |
+| V02-TST-003 Cache invalidation | `test_cache_rebuilds_corruption_and_invalidates_content`, `test_data_identity_ignores_path_but_tracks_tokenizer` |
+| V02-TST-004 mmap batch | `test_cache_build_hit_manifest_and_mmap_batches` |
+| V02-TST-005 Corruption detection | `test_cache_rebuilds_corruption_and_invalidates_content` |
+| V02-TST-006 Strict identity validation | `test_strict_resume_rejects_config_and_data_drift` |
+| V02-TST-007 Exact resume | `test_interrupted_training_exactly_matches_continuous_training` |
+| V02-TST-008 KV prefill | `test_kv_prefill_matches_regular_forward` |
+| V02-TST-009 KV decode | `test_kv_decode_matches_full_prefix_last_logits` |
+| V02-TST-010 KV generation | `test_cached_generation_matches_reference_and_processes_fewer_tokens` |
+| V02-TST-011 Cache rebuild | `test_cached_generation_rebuilds_full_sliding_window` |
+| V02-TST-012 Backward compatibility | Ordinary model tests, Bigram fallback test, v0.1 evaluation/generation integration, and legacy-resume test |
+
+## v0.2 real command-line smoke runs
+
+The public data-preparation command was run twice against `configs/char.yaml`. The first run created the cache and returned `cache_hit=false`; the second returned `cache_hit=true` for the same fingerprint `6aa3e202...d785140`. Both reported little-endian `uint16`, 1,244 training tokens, and 140 validation tokens.
+
+KV Cache was then exercised with the pre-v0.2 `checkpoints/tiny-gpt-smoke/latest.pt`, proving both weight-format compatibility and inference equivalence. For a two-token prompt and 24 greedy output tokens, cached and reference paths returned identical token IDs:
+
+| Metric | KV Cache | Full-prefix reference |
+| --- | ---: | ---: |
+| Model forward calls | 24 | 24 |
+| Model input tokens | 25 | 324 |
+| Cache rebuilds | 0 | 0 |
+
+This prompt stayed below the context limit, so KV Cache reduced model input work by 92.3%. Sliding-window rebuild equivalence is covered separately by the automated context-overflow test.
+
+## v0.1 requirement traceability
 
 | Requirement | Implementation evidence | Verification evidence |
 | --- | --- | --- |
@@ -40,7 +90,7 @@ Verified on 2026-08-20 with Python 3.13.11 and PyTorch 2.13.0:
 | GEN-001 | `generate_tokens` in `generate.py` | End-to-end generation and real CLI smoke runs |
 | GEN-002 | `filter_logits` and `sample_next_token` | Greedy, temperature, top-k, top-p, and seed tests |
 
-## Acceptance-test traceability
+## v0.1 acceptance-test traceability
 
 | Acceptance item | Test evidence |
 | --- | --- |
@@ -55,7 +105,7 @@ Verified on 2026-08-20 with Python 3.13.11 and PyTorch 2.13.0:
 | TST-009 Sampling constraints | `tests/test_sampling.py` |
 | TST-010 Parameter statistics | `test_exact_parameter_count_for_target_model` |
 
-## Real command-line smoke runs
+## v0.1 real command-line smoke runs
 
 The bundled sample corpus was used to exercise the public commands on Apple MPS, followed by CPU evaluation and generation:
 

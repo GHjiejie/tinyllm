@@ -15,6 +15,7 @@ from tinyllm.checkpoint import (
 )
 from tinyllm.config import ExperimentConfig
 from tinyllm.model import build_model
+from tinyllm.model.gpt import PastKeyValues, TinyGPT
 from tinyllm.runtime import select_device, set_seed
 from tinyllm.tokenizer import Tokenizer, tokenizer_from_dict
 
@@ -27,6 +28,10 @@ class GenerationResult:
     new_text: str
     token_ids: list[int]
     new_token_ids: list[int]
+    used_kv_cache: bool
+    model_forward_calls: int
+    model_input_tokens: int
+    cache_rebuilds: int
 
 
 def filter_logits(
@@ -99,6 +104,7 @@ def generate_tokens(
     top_p: float | None = None,
     seed: int = 1337,
     add_bos: bool = False,
+    use_kv_cache: bool = True,
 ) -> GenerationResult:
     """Autoregressively append tokens until EOS or the requested limit."""
 
@@ -120,12 +126,31 @@ def generate_tokens(
 
     was_training = model.training
     model.eval()
+    cache_enabled = use_kv_cache and isinstance(model, TinyGPT)
+    model_forward_calls = 0
+    model_input_tokens = 0
+    cache_rebuilds = 0
     try:
-        for _ in range(max_new_tokens):
-            model_input = torch.tensor(
-                [token_ids[-context_length:]], dtype=torch.long, device=device
-            )
-            next_logits = model(model_input)[:, -1, :]
+        next_logits: torch.Tensor | None = None
+        past_key_values: PastKeyValues | None = None
+        if cache_enabled and max_new_tokens:
+            prefill_ids = token_ids[-context_length:]
+            model_input = torch.tensor([prefill_ids], dtype=torch.long, device=device)
+            prefill_logits, past_key_values = model(model_input, use_cache=True)
+            next_logits = prefill_logits[:, -1, :]
+            model_forward_calls += 1
+            model_input_tokens += len(prefill_ids)
+
+        for token_index in range(max_new_tokens):
+            if not cache_enabled:
+                model_ids = token_ids[-context_length:]
+                model_input = torch.tensor([model_ids], dtype=torch.long, device=device)
+                model_output = model(model_input)
+                next_logits = model_output[:, -1, :]
+                model_forward_calls += 1
+                model_input_tokens += len(model_ids)
+            if next_logits is None:
+                raise RuntimeError("Generation did not produce next-token logits")
             next_token = sample_next_token(
                 next_logits,
                 greedy=greedy,
@@ -138,6 +163,32 @@ def generate_tokens(
             token_ids.append(next_id)
             if tokenizer.eos_id is not None and next_id == tokenizer.eos_id:
                 break
+            if cache_enabled and token_index + 1 < max_new_tokens:
+                if past_key_values is None:
+                    raise RuntimeError("KV cache was not returned by TinyGPT")
+                cached_length = int(past_key_values[0][0].shape[2])
+                if cached_length < context_length:
+                    model_input = torch.tensor(
+                        [[next_id]], dtype=torch.long, device=device
+                    )
+                    decode_logits, past_key_values = model(
+                        model_input,
+                        past_key_values=past_key_values,
+                        use_cache=True,
+                    )
+                    next_logits = decode_logits[:, -1, :]
+                    model_forward_calls += 1
+                    model_input_tokens += 1
+                else:
+                    rebuild_ids = token_ids[-context_length:]
+                    model_input = torch.tensor(
+                        [rebuild_ids], dtype=torch.long, device=device
+                    )
+                    rebuild_logits, past_key_values = model(model_input, use_cache=True)
+                    next_logits = rebuild_logits[:, -1, :]
+                    model_forward_calls += 1
+                    model_input_tokens += len(rebuild_ids)
+                    cache_rebuilds += 1
     finally:
         model.train(was_training)
 
@@ -147,6 +198,10 @@ def generate_tokens(
         new_text=tokenizer.decode(new_token_ids, errors="replace"),
         token_ids=token_ids,
         new_token_ids=new_token_ids,
+        used_kv_cache=cache_enabled,
+        model_forward_calls=model_forward_calls,
+        model_input_tokens=model_input_tokens,
+        cache_rebuilds=cache_rebuilds,
     )
 
 
@@ -162,6 +217,7 @@ def generate_from_checkpoint(
     top_p: float | None = 0.95,
     seed: int = 1337,
     add_bos: bool = False,
+    use_kv_cache: bool = True,
 ) -> GenerationResult:
     """Load embedded model/tokenizer state and generate text."""
 
@@ -186,6 +242,7 @@ def generate_from_checkpoint(
         top_p=top_p,
         seed=seed,
         add_bos=add_bos,
+        use_kv_cache=use_kv_cache,
     )
 
 
@@ -200,6 +257,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--greedy", action="store_true")
     parser.add_argument("--seed", type=int, default=1337)
     parser.add_argument("--add-bos", action="store_true")
+    parser.add_argument(
+        "--no-kv-cache",
+        action="store_true",
+        help="Use the full-prefix reference generation path",
+    )
     parser.add_argument(
         "--device", default="auto", choices=["auto", "cpu", "cuda", "mps"]
     )
@@ -219,6 +281,7 @@ def main() -> None:
         top_p=args.top_p,
         seed=args.seed,
         add_bos=args.add_bos,
+        use_kv_cache=not args.no_kv_cache,
     )
     print(result.text)
 

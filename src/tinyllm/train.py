@@ -16,8 +16,11 @@ from torch import nn
 from tinyllm.checkpoint import (
     load_checkpoint,
     restore_random_state,
+    resume_signature,
     save_checkpoint,
+    validate_checkpoint_data,
     validate_checkpoint_tokenizer,
+    validate_resume_signature,
 )
 from tinyllm.config import ExperimentConfig, TrainingConfig, load_experiment_config
 from tinyllm.data import TokenBatcher, build_batchers
@@ -118,7 +121,11 @@ def _effective_config(config: ExperimentConfig, model_config: Any) -> dict[str, 
 
 
 def train_experiment(
-    config_path: str | Path, *, resume: str | Path | None = None
+    config_path: str | Path,
+    *,
+    resume: str | Path | None = None,
+    allow_non_exact_resume: bool = False,
+    stop_after_step: int | None = None,
 ) -> Path:
     """Run the configured experiment and return the latest checkpoint path."""
 
@@ -134,11 +141,14 @@ def train_experiment(
         context_length=model_config.context_length,
         seed=config.seed,
     )
+    data_fingerprint = str(data_stats["data_fingerprint"])
+    current_resume_signature = resume_signature(effective_config)
     model = build_model(model_config).to(device)
     optimizer = build_optimizer(model, config.training)
     start_step = 0
     tokens_seen = 0
     best_validation_loss: float | None = None
+    exact_resume: bool | None = None
 
     if resume is not None:
         checkpoint = load_checkpoint(resume, map_location="cpu")
@@ -148,6 +158,23 @@ def train_experiment(
             raise ValueError(
                 "Checkpoint model configuration does not match current configuration"
             )
+        checkpoint_version = int(checkpoint["format_version"])
+        if checkpoint_version >= 2:
+            validate_checkpoint_data(checkpoint, data_fingerprint)
+            try:
+                validate_resume_signature(checkpoint, current_resume_signature)
+                exact_resume = True
+            except ValueError:
+                if not allow_non_exact_resume:
+                    raise
+                exact_resume = False
+        else:
+            if not allow_non_exact_resume:
+                raise ValueError(
+                    "Legacy checkpoint cannot be exactly resumed; pass "
+                    "--allow-non-exact-resume to continue without data identity proof"
+                )
+            exact_resume = False
         model.load_state_dict(checkpoint["model_state"], strict=True)
         optimizer.load_state_dict(checkpoint["optimizer_state"])
         _optimizer_to(optimizer, device)
@@ -165,6 +192,13 @@ def train_experiment(
     model.train()
     report = parameter_report(model)
 
+    if stop_after_step is not None:
+        if not 1 <= stop_after_step <= config.training.max_steps:
+            raise ValueError("stop_after_step must be in [1, training.max_steps]")
+        final_target_step = stop_after_step
+    else:
+        final_target_step = config.training.max_steps
+
     def persist(path: Path, step: int) -> None:
         save_checkpoint(
             path,
@@ -175,6 +209,8 @@ def train_experiment(
             config=effective_config,
             tokenizer=tokenizer,
             tokenizer_path=Path(config.tokenizer.path),
+            data_fingerprint=data_fingerprint,
+            resume_signature_value=current_resume_signature,
             best_validation_loss=best_validation_loss,
             extra_state={"train_batcher_rng_state": train_batcher.rng_state()},
         )
@@ -189,10 +225,11 @@ def train_experiment(
             device=str(device),
             dtype=str(next(model.parameters()).dtype),
             start_step=start_step,
+            exact_resume=exact_resume,
             parameters=report,
             **data_stats,
         )
-        for step in range(start_step + 1, config.training.max_steps + 1):
+        for step in range(start_step + 1, final_target_step + 1):
             final_step = step
             learning_rate = learning_rate_at_step(step, config.training)
             for group in optimizer.param_groups:
@@ -282,12 +319,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, help="Experiment YAML path")
     parser.add_argument("--resume", help="Checkpoint path to resume")
+    parser.add_argument(
+        "--allow-non-exact-resume",
+        action="store_true",
+        help="Allow changed trajectory config or a legacy checkpoint",
+    )
+    parser.add_argument(
+        "--stop-after-step",
+        type=int,
+        help="Stop early while retaining max_steps in the resume signature",
+    )
     return parser
 
 
 def main() -> None:
     args = build_parser().parse_args()
-    train_experiment(args.config, resume=args.resume)
+    train_experiment(
+        args.config,
+        resume=args.resume,
+        allow_non_exact_resume=args.allow_non_exact_resume,
+        stop_after_step=args.stop_after_step,
+    )
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ import torch
 from torch import nn
 
 from tinyllm.config import ModelConfig
-from tinyllm.model.attention import CausalSelfAttention
+from tinyllm.model.attention import CausalSelfAttention, KVCache
 from tinyllm.model.mlp import MLP
 
 
@@ -24,6 +24,27 @@ class TransformerBlock(nn.Module):
         )
         self.mlp = MLP(config)
 
-    def forward(self, inputs: torch.Tensor) -> torch.Tensor:
-        inputs = inputs + self.attention(self.attention_norm(inputs))
-        return inputs + self.mlp(self.mlp_norm(inputs))
+    def forward(
+        self,
+        inputs: torch.Tensor,
+        *,
+        past_key_value: KVCache | None = None,
+        use_cache: bool = False,
+    ) -> torch.Tensor | tuple[torch.Tensor, KVCache]:
+        attention_result = self.attention(
+            self.attention_norm(inputs),
+            past_key_value=past_key_value,
+            use_cache=use_cache,
+        )
+        if use_cache:
+            attention_output, updated_cache = attention_result
+        else:
+            attention_output = attention_result
+            updated_cache = None
+        inputs = inputs + attention_output
+        inputs = inputs + self.mlp(self.mlp_norm(inputs))
+        if use_cache:
+            if updated_cache is None:
+                raise RuntimeError("Attention did not return a requested KV cache")
+            return inputs, updated_cache
+        return inputs

@@ -25,6 +25,8 @@ class DataConfig:
     encoding: str = "utf-8"
     cleaning: str = "none"
     add_eos_between_documents: bool = True
+    cache_enabled: bool = True
+    cache_dir: str = "artifacts/token-cache"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DataConfig:
@@ -37,6 +39,8 @@ class DataConfig:
                 "encoding",
                 "cleaning",
                 "add_eos_between_documents",
+                "cache_enabled",
+                "cache_dir",
             },
             "data",
         )
@@ -65,6 +69,8 @@ class DataConfig:
             encoding=str(data.get("encoding", "utf-8")),
             cleaning=cleaning,
             add_eos_between_documents=bool(data.get("add_eos_between_documents", True)),
+            cache_enabled=bool(data.get("cache_enabled", True)),
+            cache_dir=str(data.get("cache_dir", "artifacts/token-cache")),
         )
 
 

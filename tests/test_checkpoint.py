@@ -32,6 +32,8 @@ def test_checkpoint_round_trip_preserves_logits_and_metadata(
         config={"model": {"type": "bigram"}},
         tokenizer=char_tokenizer,
         tokenizer_path=None,
+        data_fingerprint="data-123",
+        resume_signature_value="resume-123",
         best_validation_loss=1.25,
         extra_state={"marker": "saved"},
     )
@@ -43,6 +45,8 @@ def test_checkpoint_round_trip_preserves_logits_and_metadata(
     assert checkpoint["step"] == 7
     assert checkpoint["tokens_seen"] == 84
     assert checkpoint["best_validation_loss"] == 1.25
+    assert checkpoint["data_fingerprint"] == "data-123"
+    assert checkpoint["resume_signature"] == "resume-123"
     assert checkpoint["extra_state"]["marker"] == "saved"
     validate_checkpoint_tokenizer(checkpoint, char_tokenizer)
 
@@ -62,6 +66,8 @@ def test_checkpoint_rejects_different_tokenizer(
         config={},
         tokenizer=char_tokenizer,
         tokenizer_path=None,
+        data_fingerprint="data-123",
+        resume_signature_value="resume-123",
         best_validation_loss=None,
     )
     other = CharTokenizer()

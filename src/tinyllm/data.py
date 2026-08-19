@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import torch
 
 from tinyllm.config import DataConfig
@@ -84,11 +86,18 @@ class TokenBatcher:
     """Generate shifted next-token batches from one contiguous token stream."""
 
     def __init__(
-        self, tokens: Sequence[int] | torch.Tensor, context_length: int, *, seed: int
+        self,
+        tokens: Sequence[int] | np.ndarray[Any, Any] | torch.Tensor,
+        context_length: int,
+        *,
+        seed: int,
     ) -> None:
         if context_length <= 0:
             raise ValueError("context_length must be positive")
-        self.tokens = torch.as_tensor(tokens, dtype=torch.long, device="cpu")
+        if isinstance(tokens, np.ndarray):
+            self.tokens: np.ndarray[Any, Any] | torch.Tensor = tokens
+        else:
+            self.tokens = torch.as_tensor(tokens, dtype=torch.long, device="cpu")
         self.context_length = context_length
         if self.tokens.ndim != 1:
             raise ValueError("Token stream must be one-dimensional")
@@ -117,16 +126,12 @@ class TokenBatcher:
             (batch_size,),
             generator=self._generator,
         )
-        x = torch.stack(
-            [self.tokens[start : start + self.context_length] for start in starts]
-        )
-        y = torch.stack(
-            [
-                self.tokens[start + 1 : start + self.context_length + 1]
-                for start in starts
-            ]
-        )
+        x, y = self._windows(starts)
         return x.to(device), y.to(device)
+
+    @property
+    def is_memory_mapped(self) -> bool:
+        return isinstance(self.tokens, np.memmap)
 
     def rng_state(self) -> torch.Tensor:
         """Return the private sampling RNG state for exact checkpoint resume."""
@@ -154,19 +159,29 @@ class TokenBatcher:
             if max_batches is not None and batches_yielded >= max_batches:
                 break
             batch_starts = starts[offset : offset + batch_size]
+            x, y = self._windows(torch.tensor(batch_starts, dtype=torch.long))
+            yield x.to(device), y.to(device)
+
+    def _windows(self, starts: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        if isinstance(self.tokens, torch.Tensor):
             x = torch.stack(
-                [
-                    self.tokens[start : start + self.context_length]
-                    for start in batch_starts
-                ]
+                [self.tokens[start : start + self.context_length] for start in starts]
             )
             y = torch.stack(
                 [
                     self.tokens[start + 1 : start + self.context_length + 1]
-                    for start in batch_starts
+                    for start in starts
                 ]
             )
-            yield x.to(device), y.to(device)
+            return x, y
+
+        start_indices = starts.cpu().numpy().astype(np.int64, copy=False)
+        offsets = np.arange(self.context_length + 1, dtype=np.int64)
+        windows = np.asarray(
+            self.tokens[start_indices[:, None] + offsets[None, :]], dtype=np.int64
+        )
+        tensor = torch.from_numpy(windows)
+        return tensor[:, :-1], tensor[:, 1:]
 
 
 def build_batchers(
@@ -175,28 +190,51 @@ def build_batchers(
     *,
     context_length: int,
     seed: int,
-) -> tuple[TokenBatcher, TokenBatcher, dict[str, int]]:
+) -> tuple[TokenBatcher, TokenBatcher, dict[str, Any]]:
     """Load, split, encode, and wrap train/validation token streams."""
 
-    training_documents, validation_documents = load_train_validation_documents(
-        data_config
-    )
-    train_ids = encode_documents(
-        training_documents,
-        tokenizer,
-        add_eos_between_documents=data_config.add_eos_between_documents,
-    )
-    validation_ids = encode_documents(
-        validation_documents,
-        tokenizer,
-        add_eos_between_documents=data_config.add_eos_between_documents,
-    )
-    train_batcher = TokenBatcher(train_ids, context_length, seed=seed)
-    validation_batcher = TokenBatcher(validation_ids, context_length, seed=seed + 1)
+    from tinyllm.data_cache import build_data_identity, prepare_token_cache
+
+    identity = build_data_identity(data_config, tokenizer)
+    cache_hit = False
+    cache_path: str | None = None
+    cache_dtype: str | None = None
+    if data_config.cache_enabled:
+        cache = prepare_token_cache(data_config, tokenizer, identity=identity)
+        train_tokens = cache.train_tokens
+        validation_tokens = cache.validation_tokens
+        train_documents = int(cache.manifest["documents"]["train"])
+        validation_documents = int(cache.manifest["documents"]["validation"])
+        cache_hit = cache.cache_hit
+        cache_path = str(cache.path)
+        cache_dtype = str(cache.manifest["dtype"])
+    else:
+        training_documents, validation_documents_raw = load_train_validation_documents(
+            data_config
+        )
+        train_tokens = encode_documents(
+            training_documents,
+            tokenizer,
+            add_eos_between_documents=data_config.add_eos_between_documents,
+        )
+        validation_tokens = encode_documents(
+            validation_documents_raw,
+            tokenizer,
+            add_eos_between_documents=data_config.add_eos_between_documents,
+        )
+        train_documents = len(training_documents)
+        validation_documents = len(validation_documents_raw)
+    train_batcher = TokenBatcher(train_tokens, context_length, seed=seed)
+    validation_batcher = TokenBatcher(validation_tokens, context_length, seed=seed + 1)
     stats = {
-        "train_tokens": len(train_ids),
-        "validation_tokens": len(validation_ids),
-        "train_documents": len(training_documents),
-        "validation_documents": len(validation_documents),
+        "train_tokens": len(train_tokens),
+        "validation_tokens": len(validation_tokens),
+        "train_documents": train_documents,
+        "validation_documents": validation_documents,
+        "data_fingerprint": identity.fingerprint,
+        "cache_enabled": data_config.cache_enabled,
+        "cache_hit": cache_hit,
+        "cache_path": cache_path,
+        "cache_dtype": cache_dtype,
     }
     return train_batcher, validation_batcher, stats

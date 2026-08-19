@@ -15,7 +15,8 @@ from torch import nn
 
 from tinyllm.tokenizer.base import Tokenizer
 
-CHECKPOINT_FORMAT_VERSION = 1
+CHECKPOINT_FORMAT_VERSION = 2
+SUPPORTED_CHECKPOINT_FORMATS = {1, 2}
 
 
 def tokenizer_fingerprint(tokenizer: Tokenizer) -> str:
@@ -23,6 +24,33 @@ def tokenizer_fingerprint(tokenizer: Tokenizer) -> str:
 
     serialized = json.dumps(
         tokenizer.to_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(serialized).hexdigest()
+
+
+def resume_signature(config: dict[str, Any]) -> str:
+    """Hash only settings that determine the subsequent optimization trajectory."""
+
+    training = config["training"]
+    training_keys = (
+        "batch_size",
+        "max_steps",
+        "learning_rate",
+        "min_learning_rate",
+        "weight_decay",
+        "gradient_clip",
+        "lr_schedule",
+        "warmup_steps",
+        "device",
+    )
+    payload = {
+        "seed": config["seed"],
+        "model": config["model"],
+        "optimizer": "AdamW",
+        "training": {key: training[key] for key in training_keys},
+    }
+    serialized = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
     return hashlib.sha256(serialized).hexdigest()
 
@@ -61,6 +89,8 @@ def save_checkpoint(
     config: dict[str, Any],
     tokenizer: Tokenizer,
     tokenizer_path: str | Path | None,
+    data_fingerprint: str,
+    resume_signature_value: str,
     best_validation_loss: float | None,
     extra_state: dict[str, Any] | None = None,
 ) -> None:
@@ -78,6 +108,8 @@ def save_checkpoint(
         "tokenizer": tokenizer.to_dict(),
         "tokenizer_fingerprint": tokenizer_fingerprint(tokenizer),
         "tokenizer_path": None if tokenizer_path is None else str(tokenizer_path),
+        "data_fingerprint": data_fingerprint,
+        "resume_signature": resume_signature_value,
         "best_validation_loss": best_validation_loss,
         "python_random_state": random.getstate(),
         "torch_random_state": torch.get_rng_state(),
@@ -110,7 +142,8 @@ def load_checkpoint(
         raise FileNotFoundError(f"Checkpoint not found: {checkpoint_path}") from exc
     if not isinstance(payload, dict):
         raise ValueError("Checkpoint must contain a mapping")
-    if payload.get("format_version") != CHECKPOINT_FORMAT_VERSION:
+    format_version = payload.get("format_version")
+    if format_version not in SUPPORTED_CHECKPOINT_FORMATS:
         raise ValueError("Unsupported checkpoint format version")
     required = {
         "model_state",
@@ -127,6 +160,13 @@ def load_checkpoint(
     missing = sorted(required - set(payload))
     if missing:
         raise ValueError(f"Checkpoint is missing fields: {', '.join(missing)}")
+    if format_version >= 2:
+        v2_required = {"data_fingerprint", "resume_signature"}
+        missing_v2 = sorted(v2_required - set(payload))
+        if missing_v2:
+            raise ValueError(
+                f"Checkpoint v2 is missing fields: {', '.join(missing_v2)}"
+            )
     return payload
 
 
@@ -153,4 +193,26 @@ def validate_checkpoint_tokenizer(
     if actual != expected:
         raise ValueError(
             "Configured tokenizer does not match the tokenizer embedded in checkpoint"
+        )
+
+
+def validate_checkpoint_data(checkpoint: dict[str, Any], data_fingerprint: str) -> None:
+    """Reject resume when source contents or tokenization settings changed."""
+
+    expected = checkpoint.get("data_fingerprint")
+    if expected is None:
+        raise ValueError("Legacy checkpoint has no data fingerprint")
+    if expected != data_fingerprint:
+        raise ValueError("Checkpoint data fingerprint does not match current data")
+
+
+def validate_resume_signature(checkpoint: dict[str, Any], signature: str) -> None:
+    """Reject resume when an optimization-trajectory setting changed."""
+
+    expected = checkpoint.get("resume_signature")
+    if expected is None:
+        raise ValueError("Legacy checkpoint has no exact-resume signature")
+    if expected != signature:
+        raise ValueError(
+            "Checkpoint resume signature does not match current optimization config"
         )
