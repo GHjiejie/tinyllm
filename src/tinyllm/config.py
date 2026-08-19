@@ -27,6 +27,7 @@ class DataConfig:
     add_eos_between_documents: bool = True
     cache_enabled: bool = True
     cache_dir: str = "artifacts/token-cache"
+    cache_chunk_chars: int = 1_048_576
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DataConfig:
@@ -41,6 +42,7 @@ class DataConfig:
                 "add_eos_between_documents",
                 "cache_enabled",
                 "cache_dir",
+                "cache_chunk_chars",
             },
             "data",
         )
@@ -62,6 +64,9 @@ class DataConfig:
                 "data.cleaning currently supports only 'none'; preprocessing "
                 "must be explicit rather than silently changing corpus text"
             )
+        cache_chunk_chars = int(data.get("cache_chunk_chars", 1_048_576))
+        if cache_chunk_chars <= 0:
+            raise ValueError("data.cache_chunk_chars must be positive")
         return cls(
             train_files=train_files,
             validation_files=validation_files,
@@ -71,6 +76,7 @@ class DataConfig:
             add_eos_between_documents=bool(data.get("add_eos_between_documents", True)),
             cache_enabled=bool(data.get("cache_enabled", True)),
             cache_dir=str(data.get("cache_dir", "artifacts/token-cache")),
+            cache_chunk_chars=cache_chunk_chars,
         )
 
 

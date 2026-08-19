@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
@@ -11,6 +12,14 @@ from torch import nn
 from tinyllm.config import ModelConfig
 
 KVCache = tuple[torch.Tensor, torch.Tensor]
+
+
+@dataclass(frozen=True)
+class StaticLayerKVCache:
+    """Fixed-capacity K/V storage owned by one Transformer layer."""
+
+    keys: torch.Tensor
+    values: torch.Tensor
 
 
 class CausalSelfAttention(nn.Module):
@@ -44,8 +53,10 @@ class CausalSelfAttention(nn.Module):
         inputs: torch.Tensor,
         *,
         past_key_value: KVCache | None = None,
+        static_key_value: StaticLayerKVCache | None = None,
+        cache_position: int = 0,
         use_cache: bool = False,
-    ) -> torch.Tensor | tuple[torch.Tensor, KVCache]:
+    ) -> torch.Tensor | tuple[torch.Tensor, KVCache | StaticLayerKVCache]:
         if inputs.ndim != 3:
             raise ValueError("attention inputs must have shape [B, T, C]")
         batch_size, sequence_length, channels = inputs.shape
@@ -55,12 +66,25 @@ class CausalSelfAttention(nn.Module):
             )
         if sequence_length <= 0:
             raise ValueError("attention sequence length must be positive")
-        past_length = self._validate_past_key_value(
-            past_key_value,
-            batch_size=batch_size,
-            dtype=inputs.dtype,
-            device=inputs.device,
-        )
+        if past_key_value is not None and static_key_value is not None:
+            raise ValueError("Dynamic and static KV cache cannot be used together")
+        if static_key_value is not None:
+            if not use_cache:
+                raise ValueError("Static KV cache requires use_cache=True")
+            past_length = self._validate_static_key_value(
+                static_key_value,
+                cache_position=cache_position,
+                batch_size=batch_size,
+                dtype=inputs.dtype,
+                device=inputs.device,
+            )
+        else:
+            past_length = self._validate_past_key_value(
+                past_key_value,
+                batch_size=batch_size,
+                dtype=inputs.dtype,
+                device=inputs.device,
+            )
         total_length = past_length + sequence_length
         if total_length > self.context_length:
             raise ValueError(
@@ -73,7 +97,12 @@ class CausalSelfAttention(nn.Module):
         queries = self._split_heads(queries)
         keys = self._split_heads(keys)
         values = self._split_heads(values)
-        if past_key_value is not None:
+        if static_key_value is not None:
+            static_key_value.keys[:, :, past_length:total_length].copy_(keys)
+            static_key_value.values[:, :, past_length:total_length].copy_(values)
+            keys = static_key_value.keys[:, :, :total_length]
+            values = static_key_value.values[:, :, :total_length]
+        elif past_key_value is not None:
             past_keys, past_values = past_key_value
             keys = torch.cat((past_keys, keys), dim=-2)
             values = torch.cat((past_values, values), dim=-2)
@@ -95,6 +124,8 @@ class CausalSelfAttention(nn.Module):
         )
         output = self.residual_dropout(self.output_projection(attended))
         if use_cache:
+            if static_key_value is not None:
+                return output, static_key_value
             return output, (keys, values)
         return output
 
@@ -127,3 +158,29 @@ class CausalSelfAttention(nn.Module):
         if keys.device != device or values.device != device:
             raise ValueError("Cached key/value device does not match current input")
         return int(keys.shape[2])
+
+    def _validate_static_key_value(
+        self,
+        cache: StaticLayerKVCache,
+        *,
+        cache_position: int,
+        batch_size: int,
+        dtype: torch.dtype,
+        device: torch.device,
+    ) -> int:
+        if cache_position < 0:
+            raise ValueError("Static KV cache position cannot be negative")
+        keys, values = cache.keys, cache.values
+        expected_shape = (
+            batch_size,
+            self.n_heads,
+            self.context_length,
+            self.head_dim,
+        )
+        if keys.shape != expected_shape or values.shape != expected_shape:
+            raise ValueError("Static KV cache shape is incompatible with attention")
+        if keys.dtype != dtype or values.dtype != dtype:
+            raise ValueError("Static KV cache dtype does not match current input")
+        if keys.device != device or values.device != device:
+            raise ValueError("Static KV cache device does not match current input")
+        return cache_position

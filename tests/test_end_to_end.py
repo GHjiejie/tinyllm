@@ -102,6 +102,7 @@ def test_train_resume_evaluate_and_generate(tmp_path: Path) -> None:
     legacy_payload.pop("resume_signature")
     legacy_payload["config"]["data"].pop("cache_enabled")
     legacy_payload["config"]["data"].pop("cache_dir")
+    legacy_payload["config"]["data"].pop("cache_chunk_chars")
     legacy_path = tmp_path / "legacy-v0.1.pt"
     torch.save(legacy_payload, legacy_path)
 

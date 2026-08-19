@@ -150,4 +150,8 @@ def test_bigram_generation_automatically_uses_reference_path() -> None:
         use_kv_cache=True,
     )
     assert result.used_kv_cache is False
+    assert result.used_static_kv_cache is False
+    assert result.kv_cache_bytes == 0
+    assert result.peak_model_output_elements == 2 * tokenizer.vocab_size
+    assert result.model_dtype == "float32"
     assert result.model_forward_calls == 2

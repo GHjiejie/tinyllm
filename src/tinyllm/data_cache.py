@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
+from collections.abc import Iterable, Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,11 +17,9 @@ import numpy as np
 
 from tinyllm.checkpoint import tokenizer_fingerprint
 from tinyllm.config import DataConfig
-from tinyllm.data import (
-    encode_documents,
-    load_train_validation_documents,
-)
 from tinyllm.tokenizer.base import Tokenizer
+from tinyllm.tokenizer.byte_bpe import ByteBPETokenizer
+from tinyllm.tokenizer.char import CharTokenizer
 
 TOKEN_CACHE_FORMAT_VERSION = 1
 
@@ -47,6 +48,19 @@ class TokenCache:
     manifest: dict[str, Any]
     path: Path
     cache_hit: bool
+
+
+@dataclass(frozen=True)
+class _DocumentPlan:
+    """A full file or Unicode-character range treated as one document."""
+
+    path: Path
+    start_char: int
+    end_char: int
+
+    @property
+    def character_count(self) -> int:
+        return self.end_char - self.start_char
 
 
 def _sha256_file(path: Path) -> tuple[str, int]:
@@ -127,20 +141,34 @@ def token_dtype_for_vocab(vocab_size: int) -> np.dtype[Any]:
     return np.dtype("<u8")
 
 
-def _atomic_write_tokens(
-    destination: Path, token_ids: list[int], dtype: np.dtype[Any]
-) -> int:
+def _atomic_write_token_chunks(
+    destination: Path,
+    token_chunks: Iterable[list[int]],
+    dtype: np.dtype[Any],
+) -> tuple[int, int]:
     descriptor, temporary_name = tempfile.mkstemp(
         dir=destination.parent, prefix=f".{destination.name}.", suffix=".tmp"
     )
-    os.close(descriptor)
     temporary = Path(temporary_name)
+    token_count = 0
     try:
-        np.asarray(token_ids, dtype=dtype).tofile(temporary)
+        with os.fdopen(descriptor, "wb") as output:
+            for token_ids in token_chunks:
+                if not token_ids:
+                    continue
+                encoded = np.asarray(token_ids, dtype=dtype)
+                encoded.tofile(output)
+                token_count += int(encoded.size)
+            output.flush()
+            os.fsync(output.fileno())
         os.replace(temporary, destination)
+    except BaseException:
+        with suppress(OSError):
+            os.close(descriptor)
+        raise
     finally:
         temporary.unlink(missing_ok=True)
-    return destination.stat().st_size
+    return token_count, destination.stat().st_size
 
 
 def _atomic_write_manifest(destination: Path, manifest: dict[str, Any]) -> None:
@@ -157,6 +185,150 @@ def _atomic_write_manifest(destination: Path, manifest: dict[str, Any]) -> None:
         os.replace(temporary, destination)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _count_characters(path: Path, *, encoding: str, chunk_chars: int) -> int:
+    count = 0
+    try:
+        with path.open("r", encoding=encoding) as source:
+            while chunk := source.read(chunk_chars):
+                count += len(chunk)
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Corpus file not found: {path}") from exc
+    return count
+
+
+def _full_document_plans(
+    paths: tuple[str, ...], *, encoding: str, chunk_chars: int
+) -> list[_DocumentPlan]:
+    plans: list[_DocumentPlan] = []
+    for raw_path in paths:
+        path = Path(raw_path)
+        character_count = _count_characters(
+            path, encoding=encoding, chunk_chars=chunk_chars
+        )
+        if character_count:
+            plans.append(_DocumentPlan(path, 0, character_count))
+    if not plans:
+        raise ValueError("Corpus contains no non-empty documents")
+    return plans
+
+
+def _plan_train_validation_documents(
+    config: DataConfig,
+) -> tuple[list[_DocumentPlan], list[_DocumentPlan]]:
+    training = _full_document_plans(
+        config.train_files,
+        encoding=config.encoding,
+        chunk_chars=config.cache_chunk_chars,
+    )
+    if config.validation_files:
+        validation = _full_document_plans(
+            config.validation_files,
+            encoding=config.encoding,
+            chunk_chars=config.cache_chunk_chars,
+        )
+        return training, validation
+    if len(training) > 1:
+        validation_count = max(1, round(len(training) * config.validation_fraction))
+        validation_count = min(validation_count, len(training) - 1)
+        return training[:-validation_count], training[-validation_count:]
+
+    document = training[0]
+    if document.character_count < 2:
+        raise ValueError("A single-document corpus needs at least two characters")
+    split_at = int(document.character_count * (1.0 - config.validation_fraction))
+    split_at = min(max(split_at, 1), document.character_count - 1)
+    return (
+        [_DocumentPlan(document.path, 0, split_at)],
+        [_DocumentPlan(document.path, split_at, document.character_count)],
+    )
+
+
+def _iter_document_chunks(
+    plan: _DocumentPlan, *, encoding: str, chunk_chars: int
+) -> Iterator[str]:
+    with plan.path.open("r", encoding=encoding) as source:
+        skipped = 0
+        while skipped < plan.start_char:
+            chunk = source.read(min(chunk_chars, plan.start_char - skipped))
+            if not chunk:
+                raise ValueError("Corpus changed while token cache was being built")
+            skipped += len(chunk)
+        remaining = plan.character_count
+        while remaining:
+            chunk = source.read(min(chunk_chars, remaining))
+            if not chunk:
+                raise ValueError("Corpus changed while token cache was being built")
+            remaining -= len(chunk)
+            yield chunk
+
+
+def _iter_char_token_chunks(
+    text_chunks: Iterable[str], tokenizer: CharTokenizer
+) -> Iterator[list[int]]:
+    for text in text_chunks:
+        yield tokenizer.encode(text)
+
+
+def _iter_whitespace_bpe_token_chunks(
+    text_chunks: Iterable[str], tokenizer: ByteBPETokenizer
+) -> Iterator[list[int]]:
+    carry = ""
+    for text in text_chunks:
+        runs = re.findall(r"\s+|[^\s]+", carry + text, flags=re.UNICODE)
+        carry = runs.pop() if runs else ""
+        for run in runs:
+            yield tokenizer.encode(run)
+    if carry:
+        yield tokenizer.encode(carry)
+
+
+def _iter_document_token_chunks(
+    plan: _DocumentPlan,
+    tokenizer: Tokenizer,
+    *,
+    config: DataConfig,
+) -> Iterator[list[int]]:
+    text_chunks = _iter_document_chunks(
+        plan,
+        encoding=config.encoding,
+        chunk_chars=config.cache_chunk_chars,
+    )
+    if isinstance(tokenizer, CharTokenizer):
+        yield from _iter_char_token_chunks(text_chunks, tokenizer)
+    elif (
+        isinstance(tokenizer, ByteBPETokenizer)
+        and tokenizer.pretokenization == "whitespace"
+    ):
+        yield from _iter_whitespace_bpe_token_chunks(text_chunks, tokenizer)
+    else:
+        document = "".join(text_chunks)
+        yield tokenizer.encode(document)
+    if config.add_eos_between_documents:
+        if tokenizer.eos_id is None:
+            raise ValueError("Tokenizer does not define an EOS token")
+        yield [tokenizer.eos_id]
+
+
+def _iter_split_token_chunks(
+    plans: list[_DocumentPlan], tokenizer: Tokenizer, *, config: DataConfig
+) -> Iterator[list[int]]:
+    if len(plans) > 1 and not config.add_eos_between_documents:
+        raise ValueError("Packing multiple documents requires EOS boundaries")
+    for plan in plans:
+        yield from _iter_document_token_chunks(plan, tokenizer, config=config)
+
+
+def _cache_build_mode(tokenizer: Tokenizer) -> str:
+    if isinstance(tokenizer, CharTokenizer):
+        return "streaming-char"
+    if (
+        isinstance(tokenizer, ByteBPETokenizer)
+        and tokenizer.pretokenization == "whitespace"
+    ):
+        return "streaming-lexical-bpe"
+    return "document-fallback"
 
 
 def _load_cache(cache_path: Path, identity: DataIdentity) -> TokenCache:
@@ -236,22 +408,24 @@ def prepare_token_cache(
         except InvalidTokenCacheError:
             pass
 
-    training_documents, validation_documents = load_train_validation_documents(config)
-    train_ids = encode_documents(
-        training_documents,
-        tokenizer,
-        add_eos_between_documents=config.add_eos_between_documents,
-    )
-    validation_ids = encode_documents(
-        validation_documents,
-        tokenizer,
-        add_eos_between_documents=config.add_eos_between_documents,
-    )
+    training_documents, validation_documents = _plan_train_validation_documents(config)
     dtype = token_dtype_for_vocab(tokenizer.vocab_size)
     train_path = cache_path / "train.bin"
     validation_path = cache_path / "validation.bin"
-    train_bytes = _atomic_write_tokens(train_path, train_ids, dtype)
-    validation_bytes = _atomic_write_tokens(validation_path, validation_ids, dtype)
+    (cache_path / "manifest.json").unlink(missing_ok=True)
+    train_tokens, train_bytes = _atomic_write_token_chunks(
+        train_path,
+        _iter_split_token_chunks(training_documents, tokenizer, config=config),
+        dtype,
+    )
+    validation_tokens, validation_bytes = _atomic_write_token_chunks(
+        validation_path,
+        _iter_split_token_chunks(validation_documents, tokenizer, config=config),
+        dtype,
+    )
+    verified_identity = build_data_identity(config, tokenizer)
+    if verified_identity.fingerprint != identity.fingerprint:
+        raise ValueError("Corpus changed while token cache was being built")
     manifest = {
         "format_version": TOKEN_CACHE_FORMAT_VERSION,
         "data_fingerprint": identity.fingerprint,
@@ -269,6 +443,10 @@ def prepare_token_cache(
             "cleaning": config.cleaning,
             "add_eos_between_documents": config.add_eos_between_documents,
         },
+        "build": {
+            "mode": _cache_build_mode(tokenizer),
+            "chunk_chars": config.cache_chunk_chars,
+        },
         "dtype": dtype.str,
         "documents": {
             "train": len(training_documents),
@@ -277,12 +455,12 @@ def prepare_token_cache(
         "splits": {
             "train": {
                 "file": train_path.name,
-                "tokens": len(train_ids),
+                "tokens": train_tokens,
                 "bytes": train_bytes,
             },
             "validation": {
                 "file": validation_path.name,
-                "tokens": len(validation_ids),
+                "tokens": validation_tokens,
                 "bytes": validation_bytes,
             },
         },

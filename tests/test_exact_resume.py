@@ -152,6 +152,7 @@ def test_legacy_checkpoint_requires_explicit_non_exact_resume(tmp_path: Path) ->
     checkpoint.pop("resume_signature")
     checkpoint["config"]["data"].pop("cache_enabled")
     checkpoint["config"]["data"].pop("cache_dir")
+    checkpoint["config"]["data"].pop("cache_chunk_chars")
     legacy_path = tmp_path / "legacy-v0.1.pt"
     torch.save(checkpoint, legacy_path)
 

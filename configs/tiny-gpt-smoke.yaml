@@ -9,6 +9,7 @@ data:
   add_eos_between_documents: true
   cache_enabled: true
   cache_dir: artifacts/token-cache
+  cache_chunk_chars: 1048576
 
 tokenizer:
   type: char

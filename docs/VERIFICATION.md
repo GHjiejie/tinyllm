@@ -1,6 +1,6 @@
 # TinyLLM verification record
 
-This document maps the v0.1 baseline in `REQUIREMENTS.md` and the v0.2 scope in `docs/PRD-v0.2.md` to durable implementation and test evidence. Modern architecture experiments in M4 remain outside both completion gates.
+This document maps the v0.1 baseline in `REQUIREMENTS.md` plus the v0.2 and v0.3 scopes in `docs/PRD-v0.2.md` and `docs/PRD-v0.3.md` to durable implementation and test evidence. Modern architecture experiments in M4 remain outside these completion gates.
 
 ## Automated gates
 
@@ -11,11 +11,72 @@ Verified on 2026-08-20 with Python 3.13.11 and PyTorch 2.13.0:
 | Dependency lock | `uv lock --check` passed |
 | Formatting | `ruff format --check .` passed |
 | Lint | `ruff check .` passed |
-| Unit/integration tests | 45 passed |
-| Statement coverage | 86% overall; data cache 91%; TinyGPT 92%; Byte-BPE 91% |
-| Package build | v0.2.0 source distribution and wheel built successfully |
+| Unit/integration tests | 65 passed |
+| Statement coverage | 87% overall; data cache 91%; TinyGPT 91%; Byte-BPE 91% |
+| Package build | v0.3.0 source distribution and wheel built successfully |
 | Console entry points | Tokenizer, prepare-data, train, evaluate, and generate help commands passed |
 | Diff integrity | `git diff --check` passed |
+
+## v0.3 requirement traceability
+
+| Requirement | Implementation evidence | Verification evidence |
+| --- | --- | --- |
+| V03-KV-001 | `StaticLayerKVCache`, `StaticKVCache`, and `TinyGPT.allocate_kv_cache` | Shape, capacity, dtype, device, length, and byte-count tests |
+| V03-KV-002 | Static Attention slices use `copy_` and active prefix views | Stable `data_ptr`, explicit no-`torch.cat` test, parity, and profiler comparison |
+| V03-KV-003 | Shared committed length plus storage-preserving `reset()` | Overflow rejection and rebuild parity/pointer tests |
+| V03-KV-004 | Static-cache, byte-count, output-element, and dtype fields in `GenerationResult` | Cached, reference, Bigram, and reduced-dtype generation tests |
+| V03-LOGITS-001 | `TinyGPT.forward(logits_to_keep=...)` slices hidden states before `lm_head` | Forward hook and last-logit parity test |
+| V03-LOGITS-002 | Every TinyGPT generation path requests one output position | Cached/reference peak-output integration test |
+| V03-DTYPE-001 | Backend policy in `resolve_inference_dtype`; `--dtype` CLI | CPU and MPS combination validation tests; real CPU/MPS smoke |
+| V03-DTYPE-002 | Strict FP32 state load followed by whole-model dtype conversion; FP32 sampling | FP32-checkpoint-to-BF16 and sampling-input-dtype tests |
+| V03-DTYPE-003 | Cache storage follows model dtype and reports `nbytes` | BF16 numerical tolerance and exact 2:1 byte test |
+| V03-STREAM-001 | Multi-pass `_DocumentPlan` preserves file and Unicode split semantics | Single/multi/explicit-validation and Byte-BPE reference-equivalence tests |
+| V03-STREAM-002 | Character chunks, lexical BPE carry, explicit BPE-none fallback | Three tokenizer-mode tests and bounded character encode calls |
+| V03-STREAM-003 | `_atomic_write_token_chunks` writes bounded arrays, fsyncs, and atomically replaces | Token/byte validation, corruption rebuild, and injected-failure cleanup tests |
+| V03-STREAM-004 | Chunk size excluded from identity; build metadata optional on load | Fingerprint equality and synthetic v0.2 manifest hit test |
+
+## v0.3 acceptance-test traceability
+
+| Acceptance item | Test evidence |
+| --- | --- |
+| V03-TST-001 Static Cache allocation | `test_static_kv_cache_allocates_full_capacity_and_updates_in_place` |
+| V03-TST-002 In-place decode | `test_static_kv_cache_allocates_full_capacity_and_updates_in_place` |
+| V03-TST-003 Static/dynamic parity | `test_static_and_dynamic_kv_cache_logits_match` |
+| V03-TST-004 Static Cache rebuild | `test_generation_uses_static_cache_and_one_position_outputs` |
+| V03-TST-005 Cache validation | `test_static_kv_cache_rejects_invalid_allocation_and_state` |
+| V03-TST-006 Minimal logits | `test_logits_to_keep_projects_only_requested_positions` |
+| V03-TST-007 Generation output peak | `test_generation_uses_static_cache_and_one_position_outputs` |
+| V03-TST-008 BF16 inference | `test_cpu_bfloat16_inference_and_cache_use_half_fp32_bytes`, `test_fp32_checkpoint_can_generate_with_bfloat16_static_cache` |
+| V03-TST-009 BF16 Cache memory | `test_cpu_bfloat16_inference_and_cache_use_half_fp32_bytes` |
+| V03-TST-010 dtype rejection | `test_inference_dtype_validation_is_explicit` |
+| V03-TST-011 Character streaming parity | `test_char_cache_build_streams_bounded_chunks_with_reference_equivalence` |
+| V03-TST-012 Byte-BPE streaming parity | `test_whitespace_bpe_streaming_preserves_runs_across_read_boundaries` |
+| V03-TST-013 Streaming chunk limit | `test_char_cache_build_streams_bounded_chunks_with_reference_equivalence` |
+| V03-TST-014 BPE-none fallback | `test_bpe_without_pretokenization_uses_exact_document_fallback` |
+| V03-TST-015 Fingerprint compatibility | `test_chunk_size_does_not_change_identity_or_v02_cache_compatibility` |
+| V03-TST-016 Backward compatibility | Full v0.1/v0.2 suite, dynamic-cache parity, exact resume, and legacy checkpoint integration |
+
+## v0.3 real memory and command-line verification
+
+An 8,000,000-character ASCII corpus was prepared in isolated processes using both the v0.2-equivalent materialized path and the v0.3 streaming path. Both produced 7,200,001 training tokens and 800,001 validation tokens:
+
+| Cache build path | Maximum RSS | Change |
+| --- | ---: | ---: |
+| v0.2-equivalent full document/list/NumPy path | 366,903,296 bytes | baseline |
+| v0.3 `streaming-char`, 65,536-character chunks | 221,249,536 bytes | -39.7% |
+
+The public prepare-data command was also forced and rerun against `configs/char.yaml`. It reported `streaming-char`, preserved the v0.2 fingerprint `6aa3e202...d785140`, returned `cache_hit=false` on rebuild and `cache_hit=true` on the second call, with the same 1,244/140 Token counts.
+
+CPU profiling of the pre-v0.2 TinyGPT checkpoint over one 16-Token prefill and 23 decode calls produced:
+
+| Cache implementation | `aten::cat` calls | `aten::cat` self CPU allocation |
+| --- | ---: | ---: |
+| v0.2 dynamic tuple Cache | 92 | 659,456 bytes |
+| v0.3 static Cache | 0 | 0 bytes |
+
+For the same 16-Token prompt and 406-token vocabulary, full logits contained 6,496 elements while `logits_to_keep=1` returned 406. Last-position logits were equal within `1e-6` (`max_abs_diff=9.536743e-7`).
+
+Real generation with that legacy checkpoint confirmed FP32 cached/reference greedy Token equality. The static path processed 39 model-input Tokens versus 660 for the reference path, while both returned at most 406 logit elements per call. FP32 static Cache storage was 65,536 bytes; CPU BF16 and MPS FP16 each used 32,768 bytes.
 
 ## v0.2 requirement traceability
 

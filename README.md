@@ -4,20 +4,21 @@ TinyLLM is a small, readable decoder-only language model implemented from scratc
 
 The project deliberately implements its own character tokenizer, byte-level BPE trainer, shifted-token dataset, causal multi-head attention, GPT blocks, training loop, checkpoint format, and sampling code. It does not use Hugging Face Transformers, Hugging Face Tokenizers, `torch.nn.Transformer`, or fused attention for the core learning path.
 
-The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), and the v0.2 caching, exact-resume, and KV Cache scope is defined in [docs/PRD-v0.2.md](docs/PRD-v0.2.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md). The incremental scopes are documented in [docs/PRD-v0.2.md](docs/PRD-v0.2.md) and [docs/PRD-v0.3.md](docs/PRD-v0.3.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## What is included
 
 - Deterministic character and Byte-level BPE tokenizers.
 - Leakage-safe raw-text train/validation splitting.
-- Content-addressed compact token caches backed by read-only NumPy mmap.
+- Content-addressed compact token caches with streaming construction and read-only NumPy mmap.
 - Reproducible random training batches and deterministic validation batches.
 - Bigram baseline and pre-norm TinyGPT.
 - Explicit Q/K/V projection, causal mask, multi-head attention, and GELU MLP.
 - AdamW, optional warmup/cosine decay, gradient clipping, JSONL metrics, and validation.
 - Checkpoint v2 with model, optimizer, tokenizer, data identity, optimization signature, and RNG state.
 - Strict CPU resume tests proving interrupted and continuous training are bitwise identical.
-- TinyGPT KV Cache prefill, incremental decode, and sliding-window rebuild.
+- TinyGPT static KV Cache with in-place prefill, incremental decode, and storage-reusing sliding-window rebuild.
+- Last-position-only logits and explicit FP32/BF16/FP16 inference modes.
 - Greedy, temperature, top-k, and top-p generation.
 - CPU, CUDA, and Apple MPS device selection.
 
@@ -65,7 +66,20 @@ uv run python -m tinyllm.generate \
   --top-p 0.95
 ```
 
-TinyGPT generation uses KV Cache by default. Add `--no-kv-cache` to run the full-prefix reference path against the same checkpoint. Bigram automatically uses its original reference path.
+TinyGPT generation uses a preallocated static KV Cache and only materializes last-position logits by default. Add `--no-kv-cache` to run the full-prefix reference path against the same checkpoint. Bigram automatically uses its original reference path.
+
+Inference remains FP32 by default. Select a lower-memory dtype explicitly when the backend supports it:
+
+```bash
+uv run python -m tinyllm.generate \
+  --checkpoint checkpoints/tiny-gpt-smoke/best.pt \
+  --prompt "研究员" \
+  --max-new-tokens 100 \
+  --device cpu \
+  --dtype bfloat16
+```
+
+CPU supports FP32/BF16, CUDA supports FP32/FP16 and hardware-dependent BF16, and MPS supports FP32/FP16. Sampling filters operate in FP32 even when the model and KV Cache use a lower-precision dtype.
 
 Train and inspect Byte-level BPE independently:
 
@@ -106,9 +120,10 @@ Token caching is enabled by default and can be configured per experiment:
 data:
   cache_enabled: true
   cache_dir: artifacts/token-cache
+  cache_chunk_chars: 1048576
 ```
 
-The cache key covers corpus contents, splitting, encoding/cleaning/EOS policy, and complete tokenizer state. The first preparation writes compact little-endian token files plus a manifest; later runs validate and memory-map the same files. Set `cache_enabled: false` to use the in-memory path while retaining data fingerprinting for resume validation.
+The cache key covers corpus contents, splitting, encoding/cleaning/EOS policy, and complete tokenizer state. The first preparation streams text through the character tokenizer or whitespace Byte-BPE and writes compact little-endian Token chunks directly to atomic binary files; later runs validate and memory-map the same files. Byte-BPE with `pretokenization: none` transparently uses an exact whole-document fallback because arbitrary block boundaries are not semantically safe. Chunk size affects memory and throughput but not the data fingerprint. Set `cache_enabled: false` to use the in-memory path while retaining data fingerprinting for resume validation.
 
 The bundled configs serve different purposes:
 
@@ -130,7 +145,7 @@ Run the complete CPU test suite:
 uv run pytest
 ```
 
-The tests cover tokenizer round trips, dataset shifting, deterministic mmap batches, cache invalidation and corruption recovery, logits shape, causal invariance, one-batch overfitting, checkpoint compatibility, exact resume, KV Cache parity and rebuilds, sampling constraints, and exact parameter counting.
+The tests cover tokenizer round trips, dataset shifting, deterministic mmap batches, streaming-cache equivalence and corruption recovery, logits shape, causal invariance, one-batch overfitting, checkpoint compatibility, exact resume, static/dynamic KV Cache parity and storage reuse, reduced logits, BF16 inference, sampling constraints, and exact parameter counting.
 
 ## Repository layout
 
@@ -140,12 +155,13 @@ data/                    Corpus documentation and a tiny synthetic sample
 src/tinyllm/tokenizer/   Character tokenizer and Byte-level BPE
 src/tinyllm/model/       Bigram, attention, MLP, blocks, and TinyGPT
 src/tinyllm/data.py      Corpus splitting, encoding, and batching
-src/tinyllm/data_cache.py Content fingerprints, binary cache, and mmap loading
+src/tinyllm/data_cache.py Content fingerprints, streaming binary cache, and mmap loading
 src/tinyllm/prepare_data.py Explicit token-cache preparation CLI
 src/tinyllm/train.py     Optimization, validation, logging, and checkpoint loop
 src/tinyllm/evaluate.py  Deterministic validation CLI
 src/tinyllm/generate.py  Reference and KV-cached autoregressive sampling CLI
 docs/PRD-v0.2.md         v0.2 product requirements and acceptance criteria
+docs/PRD-v0.3.md         v0.3 memory-optimization requirements and acceptance criteria
 tests/                   Fast correctness and end-to-end tests
 ```
 

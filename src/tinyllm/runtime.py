@@ -39,6 +39,35 @@ def select_device(requested: str = "auto") -> torch.device:
     return torch.device(requested)
 
 
+def resolve_inference_dtype(requested: str, device: torch.device) -> torch.dtype:
+    """Validate a portable inference dtype for the selected backend."""
+
+    dtype_by_name = {
+        "float32": torch.float32,
+        "bfloat16": torch.bfloat16,
+        "float16": torch.float16,
+    }
+    try:
+        dtype = dtype_by_name[requested]
+    except KeyError as exc:
+        raise ValueError(
+            "Inference dtype must be float32, bfloat16, or float16"
+        ) from exc
+    if device.type == "cpu" and dtype == torch.float16:
+        raise ValueError("float16 inference is not supported on CPU")
+    if (
+        device.type == "cuda"
+        and dtype == torch.bfloat16
+        and not torch.cuda.is_bf16_supported()
+    ):
+        raise ValueError("bfloat16 inference is not supported by this CUDA device")
+    if device.type == "mps" and dtype == torch.bfloat16:
+        raise ValueError("bfloat16 inference is not supported on MPS in TinyLLM v0.3")
+    if device.type not in {"cpu", "cuda", "mps"}:
+        raise ValueError(f"Unsupported inference device: {device.type}")
+    return dtype
+
+
 def synchronize(device: torch.device) -> None:
     """Synchronize accelerator work before measuring wall-clock throughput."""
 

@@ -15,8 +15,8 @@ from tinyllm.checkpoint import (
 )
 from tinyllm.config import ExperimentConfig
 from tinyllm.model import build_model
-from tinyllm.model.gpt import PastKeyValues, TinyGPT
-from tinyllm.runtime import select_device, set_seed
+from tinyllm.model.gpt import StaticKVCache, TinyGPT
+from tinyllm.runtime import resolve_inference_dtype, select_device, set_seed
 from tinyllm.tokenizer import Tokenizer, tokenizer_from_dict
 
 
@@ -32,6 +32,10 @@ class GenerationResult:
     model_forward_calls: int
     model_input_tokens: int
     cache_rebuilds: int
+    used_static_kv_cache: bool
+    kv_cache_bytes: int
+    peak_model_output_elements: int
+    model_dtype: str
 
 
 def filter_logits(
@@ -130,14 +134,26 @@ def generate_tokens(
     model_forward_calls = 0
     model_input_tokens = 0
     cache_rebuilds = 0
+    peak_model_output_elements = 0
+    static_cache: StaticKVCache | None = None
     try:
         next_logits: torch.Tensor | None = None
-        past_key_values: PastKeyValues | None = None
         if cache_enabled and max_new_tokens:
+            static_cache = model.allocate_kv_cache(batch_size=1)
             prefill_ids = token_ids[-context_length:]
             model_input = torch.tensor([prefill_ids], dtype=torch.long, device=device)
-            prefill_logits, past_key_values = model(model_input, use_cache=True)
+            prefill_logits, returned_cache = model(
+                model_input,
+                past_key_values=static_cache,
+                use_cache=True,
+                logits_to_keep=1,
+            )
+            if returned_cache is not static_cache:
+                raise RuntimeError("TinyGPT replaced its static KV cache")
             next_logits = prefill_logits[:, -1, :]
+            peak_model_output_elements = max(
+                peak_model_output_elements, prefill_logits.numel()
+            )
             model_forward_calls += 1
             model_input_tokens += len(prefill_ids)
 
@@ -145,14 +161,20 @@ def generate_tokens(
             if not cache_enabled:
                 model_ids = token_ids[-context_length:]
                 model_input = torch.tensor([model_ids], dtype=torch.long, device=device)
-                model_output = model(model_input)
+                if isinstance(model, TinyGPT):
+                    model_output = model(model_input, logits_to_keep=1)
+                else:
+                    model_output = model(model_input)
                 next_logits = model_output[:, -1, :]
+                peak_model_output_elements = max(
+                    peak_model_output_elements, model_output.numel()
+                )
                 model_forward_calls += 1
                 model_input_tokens += len(model_ids)
             if next_logits is None:
                 raise RuntimeError("Generation did not produce next-token logits")
             next_token = sample_next_token(
-                next_logits,
+                next_logits.float(),
                 greedy=greedy,
                 temperature=temperature,
                 top_k=top_k,
@@ -164,28 +186,44 @@ def generate_tokens(
             if tokenizer.eos_id is not None and next_id == tokenizer.eos_id:
                 break
             if cache_enabled and token_index + 1 < max_new_tokens:
-                if past_key_values is None:
-                    raise RuntimeError("KV cache was not returned by TinyGPT")
-                cached_length = int(past_key_values[0][0].shape[2])
-                if cached_length < context_length:
+                if static_cache is None:
+                    raise RuntimeError("Static KV cache was not allocated")
+                if static_cache.length < context_length:
                     model_input = torch.tensor(
                         [[next_id]], dtype=torch.long, device=device
                     )
-                    decode_logits, past_key_values = model(
+                    decode_logits, returned_cache = model(
                         model_input,
-                        past_key_values=past_key_values,
+                        past_key_values=static_cache,
                         use_cache=True,
+                        logits_to_keep=1,
                     )
+                    if returned_cache is not static_cache:
+                        raise RuntimeError("TinyGPT replaced its static KV cache")
                     next_logits = decode_logits[:, -1, :]
+                    peak_model_output_elements = max(
+                        peak_model_output_elements, decode_logits.numel()
+                    )
                     model_forward_calls += 1
                     model_input_tokens += 1
                 else:
+                    static_cache.reset()
                     rebuild_ids = token_ids[-context_length:]
                     model_input = torch.tensor(
                         [rebuild_ids], dtype=torch.long, device=device
                     )
-                    rebuild_logits, past_key_values = model(model_input, use_cache=True)
+                    rebuild_logits, returned_cache = model(
+                        model_input,
+                        past_key_values=static_cache,
+                        use_cache=True,
+                        logits_to_keep=1,
+                    )
+                    if returned_cache is not static_cache:
+                        raise RuntimeError("TinyGPT replaced its static KV cache")
                     next_logits = rebuild_logits[:, -1, :]
+                    peak_model_output_elements = max(
+                        peak_model_output_elements, rebuild_logits.numel()
+                    )
                     model_forward_calls += 1
                     model_input_tokens += len(rebuild_ids)
                     cache_rebuilds += 1
@@ -202,6 +240,10 @@ def generate_tokens(
         model_forward_calls=model_forward_calls,
         model_input_tokens=model_input_tokens,
         cache_rebuilds=cache_rebuilds,
+        used_static_kv_cache=static_cache is not None,
+        kv_cache_bytes=0 if static_cache is None else static_cache.nbytes,
+        peak_model_output_elements=peak_model_output_elements,
+        model_dtype=str(next(model.parameters()).dtype).removeprefix("torch."),
     )
 
 
@@ -218,17 +260,20 @@ def generate_from_checkpoint(
     seed: int = 1337,
     add_bos: bool = False,
     use_kv_cache: bool = True,
+    dtype_name: str = "float32",
 ) -> GenerationResult:
     """Load embedded model/tokenizer state and generate text."""
 
+    device = select_device(device_name)
+    inference_dtype = resolve_inference_dtype(dtype_name, device)
     checkpoint = load_checkpoint(checkpoint_path, map_location="cpu")
     config = ExperimentConfig.from_dict(checkpoint["config"])
     tokenizer = tokenizer_from_dict(checkpoint["tokenizer"])
     validate_checkpoint_tokenizer(checkpoint, tokenizer)
     model_config = config.model.with_vocab_size(tokenizer.vocab_size)
-    device = select_device(device_name)
-    model = build_model(model_config).to(device)
+    model = build_model(model_config)
     model.load_state_dict(checkpoint["model_state"], strict=True)
+    model = model.to(device=device, dtype=inference_dtype)
     return generate_tokens(
         model,
         tokenizer,
@@ -265,6 +310,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--device", default="auto", choices=["auto", "cpu", "cuda", "mps"]
     )
+    parser.add_argument(
+        "--dtype",
+        default="float32",
+        choices=["float32", "bfloat16", "float16"],
+        help="Model and KV cache inference dtype",
+    )
     return parser
 
 
@@ -282,6 +333,7 @@ def main() -> None:
         seed=args.seed,
         add_bos=args.add_bos,
         use_kv_cache=not args.no_kv_cache,
+        dtype_name=args.dtype,
     )
     print(result.text)
 

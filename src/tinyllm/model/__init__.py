@@ -8,7 +8,7 @@ from torch import nn
 
 from tinyllm.config import ModelConfig
 from tinyllm.model.bigram import BigramLanguageModel
-from tinyllm.model.gpt import TinyGPT
+from tinyllm.model.gpt import StaticKVCache, TinyGPT
 
 
 def build_model(config: ModelConfig) -> nn.Module:
@@ -42,6 +42,7 @@ def parameter_report(model: nn.Module) -> dict[str, Any]:
 
 __all__ = [
     "BigramLanguageModel",
+    "StaticKVCache",
     "TinyGPT",
     "build_model",
     "parameter_report",

@@ -19,6 +19,7 @@ def prepare_data(config_path: str, *, force: bool = False) -> dict[str, object]:
     tokenizer = load_tokenizer(config.tokenizer.path)
     cache = prepare_token_cache(config.data, tokenizer, force=force)
     manifest = cache.manifest
+    build = manifest.get("build", {})
     return {
         "data_fingerprint": manifest["data_fingerprint"],
         "cache_hit": cache.cache_hit,
@@ -26,6 +27,8 @@ def prepare_data(config_path: str, *, force: bool = False) -> dict[str, object]:
         "dtype": manifest["dtype"],
         "train_tokens": manifest["splits"]["train"]["tokens"],
         "validation_tokens": manifest["splits"]["validation"]["tokens"],
+        "build_mode": build.get("mode", "legacy-v0.2"),
+        "chunk_chars": build.get("chunk_chars"),
     }
 
 
