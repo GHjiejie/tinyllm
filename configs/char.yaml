@@ -1,0 +1,37 @@
+name: sample-char-tokenizer
+seed: 1337
+
+data:
+  train_files:
+    - data/sample.txt
+  validation_fraction: 0.1
+  encoding: utf-8
+  cleaning: none
+  add_eos_between_documents: true
+
+tokenizer:
+  type: char
+  path: artifacts/char-tokenizer.json
+  vocab_size: 4096
+  special_tokens:
+    bos: <bos>
+    eos: <eos>
+    unk: <unk>
+
+model:
+  type: bigram
+  context_length: 32
+
+training:
+  batch_size: 16
+  max_steps: 200
+  learning_rate: 0.01
+  weight_decay: 0.0
+  gradient_clip: 1.0
+  eval_interval: 20
+  eval_batches: 5
+  log_interval: 10
+  checkpoint_interval: 100
+  checkpoint_dir: checkpoints/bigram
+  log_path: logs/bigram.jsonl
+  device: auto

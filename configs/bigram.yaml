@@ -1,0 +1,34 @@
+name: sample-bigram
+seed: 1337
+
+data:
+  train_files:
+    - data/sample.txt
+  validation_fraction: 0.1
+  cleaning: none
+  add_eos_between_documents: true
+
+tokenizer:
+  type: char
+  path: artifacts/char-tokenizer.json
+
+model:
+  type: bigram
+  context_length: 32
+
+training:
+  batch_size: 16
+  max_steps: 200
+  learning_rate: 0.01
+  min_learning_rate: 0.001
+  weight_decay: 0.0
+  gradient_clip: 1.0
+  lr_schedule: cosine
+  warmup_steps: 10
+  eval_interval: 20
+  eval_batches: 5
+  log_interval: 10
+  checkpoint_interval: 100
+  checkpoint_dir: checkpoints/bigram
+  log_path: logs/bigram.jsonl
+  device: auto

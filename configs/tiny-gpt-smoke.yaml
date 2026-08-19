@@ -1,0 +1,41 @@
+name: sample-tiny-gpt-smoke
+seed: 1337
+
+data:
+  train_files:
+    - data/sample.txt
+  validation_fraction: 0.1
+  cleaning: none
+  add_eos_between_documents: true
+
+tokenizer:
+  type: char
+  path: artifacts/char-tokenizer.json
+
+model:
+  type: gpt
+  context_length: 64
+  n_layers: 2
+  d_model: 64
+  n_heads: 4
+  d_ff: 256
+  dropout: 0.0
+  bias: true
+  tie_embeddings: true
+
+training:
+  batch_size: 8
+  max_steps: 500
+  learning_rate: 0.001
+  min_learning_rate: 0.0001
+  weight_decay: 0.1
+  gradient_clip: 1.0
+  lr_schedule: cosine
+  warmup_steps: 20
+  eval_interval: 50
+  eval_batches: 5
+  log_interval: 10
+  checkpoint_interval: 100
+  checkpoint_dir: checkpoints/tiny-gpt-smoke
+  log_path: logs/tiny-gpt-smoke.jsonl
+  device: auto
