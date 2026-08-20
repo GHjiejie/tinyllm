@@ -4,7 +4,7 @@ TinyLLM is a small, readable decoder-only language model implemented from scratc
 
 The project deliberately implements its own character tokenizer, byte-level BPE trainer, shifted-token dataset, causal multi-head attention, GPT blocks, training loop, checkpoint format, and sampling code. It does not use Hugging Face Transformers, Hugging Face Tokenizers, `torch.nn.Transformer`, or fused attention for the core learning path.
 
-The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), and the v0.2 caching, exact-resume, and KV Cache scope is defined in [docs/PRD-v0.2.md](docs/PRD-v0.2.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), and the v0.2 caching, exact-resume, and KV Cache scope is defined in [docs/PRD-v0.2.md](docs/PRD-v0.2.md). The proposed modern-architecture roadmap is defined in [docs/PRD-v0.3.md](docs/PRD-v0.3.md). The detailed component and runtime architecture is documented in [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## What is included
 
