@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -14,11 +15,13 @@ import torch.nn.functional as F
 from torch import nn
 
 from tinyllm.checkpoint import (
+    git_revision,
     load_checkpoint,
     restore_random_state,
     resume_environment,
     resume_signature,
     save_checkpoint,
+    tokenizer_fingerprint,
     validate_checkpoint_data,
     validate_checkpoint_tokenizer,
     validate_resume_environment,
@@ -27,10 +30,13 @@ from tinyllm.checkpoint import (
 )
 from tinyllm.config import ExperimentConfig, TrainingConfig, load_experiment_config
 from tinyllm.data import TokenBatcher, build_batchers
-from tinyllm.model import build_model, parameter_report
+from tinyllm.experiment import canonical_sha256
+from tinyllm.model import architecture_report, build_model, parameter_report
 from tinyllm.runtime import (
     JsonlLogger,
     device_memory_bytes,
+    peak_device_memory_bytes,
+    reset_peak_device_memory,
     safe_perplexity,
     select_device,
     set_seed,
@@ -162,8 +168,11 @@ def train_experiment(
     if resume is not None:
         checkpoint = load_checkpoint(resume, map_location="cpu")
         validate_checkpoint_tokenizer(checkpoint, tokenizer)
-        checkpoint_model_config = checkpoint["config"].get("model")
-        if checkpoint_model_config != effective_config["model"]:
+        checkpoint_config = ExperimentConfig.from_dict(checkpoint["config"])
+        checkpoint_model_config = checkpoint_config.model.with_vocab_size(
+            tokenizer.vocab_size
+        )
+        if asdict(checkpoint_model_config) != effective_config["model"]:
             raise ValueError(
                 "Checkpoint model configuration does not match current configuration"
             )
@@ -226,6 +235,9 @@ def train_experiment(
     best_path = checkpoint_dir / "best.pt"
     model.train()
     report = parameter_report(model)
+    architecture = architecture_report(model)
+    config_sha256 = canonical_sha256(effective_config)
+    experiment_metrics: dict[str, Any] = {}
 
     if stop_after_step is not None:
         if not 1 <= stop_after_step <= config.training.max_steps:
@@ -249,10 +261,20 @@ def train_experiment(
             resume_environment_value=current_resume_environment,
             train_batcher_rng_state=train_batcher.rng_state(),
             best_validation_loss=best_validation_loss,
+            extra_state={
+                "experiment_metrics": dict(experiment_metrics),
+                "parameters": report,
+                "architecture": architecture,
+                "config_sha256": config_sha256,
+                "python_version": sys.version.split()[0],
+            },
         )
 
-    last_log_time = time.perf_counter()
+    run_started_at = time.perf_counter()
+    last_log_time = run_started_at
     tokens_since_log = 0
+    peak_memory_bytes: int | None = None
+    reset_peak_device_memory(device)
     final_step = start_step
     with JsonlLogger(config.training.log_path) as logger:
         logger.log(
@@ -265,6 +287,13 @@ def train_experiment(
             data_identity_verified=data_identity_verified,
             resume_validation_errors=resume_validation_errors,
             parameters=report,
+            architecture=architecture,
+            effective_config=effective_config,
+            config_sha256=config_sha256,
+            tokenizer_fingerprint=tokenizer_fingerprint(tokenizer),
+            git_revision=git_revision(),
+            python_version=sys.version.split()[0],
+            torch_version=str(torch.__version__),
             **data_stats,
         )
         for step in range(start_step + 1, final_target_step + 1):
@@ -296,16 +325,29 @@ def train_experiment(
                 synchronize(device)
                 now = time.perf_counter()
                 elapsed = max(now - last_log_time, 1e-12)
+                loss_value = float(loss.detach())
+                throughput = tokens_since_log / elapsed
+                memory_bytes = device_memory_bytes(device)
+                backend_peak = peak_device_memory_bytes(device)
+                if backend_peak is not None:
+                    peak_memory_bytes = max(peak_memory_bytes or 0, backend_peak)
+                experiment_metrics.update(
+                    train_loss=loss_value,
+                    train_perplexity=safe_perplexity(loss_value),
+                    training_tokens_per_second=throughput,
+                    peak_device_memory_bytes=peak_memory_bytes,
+                )
                 logger.log(
                     "train",
                     step=step,
                     tokens_seen=tokens_seen,
-                    loss=float(loss.detach()),
-                    perplexity=safe_perplexity(float(loss.detach())),
+                    loss=loss_value,
+                    perplexity=safe_perplexity(loss_value),
                     learning_rate=learning_rate,
                     gradient_norm=float(gradient_norm),
-                    tokens_per_second=tokens_since_log / elapsed,
-                    device_memory_bytes=device_memory_bytes(device),
+                    tokens_per_second=throughput,
+                    device_memory_bytes=memory_bytes,
+                    peak_device_memory_bytes=peak_memory_bytes,
                 )
                 last_log_time = now
                 tokens_since_log = 0
@@ -329,12 +371,18 @@ def train_experiment(
                 )
                 if improved:
                     best_validation_loss = validation_loss
+                validation_perplexity = safe_perplexity(validation_loss)
+                experiment_metrics.update(
+                    validation_loss=validation_loss,
+                    validation_perplexity=validation_perplexity,
+                )
+                if improved:
                     persist(best_path, step)
                 logger.log(
                     "validation",
                     step=step,
                     loss=validation_loss,
-                    perplexity=safe_perplexity(validation_loss),
+                    perplexity=validation_perplexity,
                     best_loss=best_validation_loss,
                     improved=improved,
                 )
@@ -342,12 +390,18 @@ def train_experiment(
             if step % config.training.checkpoint_interval == 0:
                 persist(latest_path, step)
 
+        wall_clock_seconds = time.perf_counter() - run_started_at
+        experiment_metrics.update(
+            tokens_seen=tokens_seen,
+            wall_clock_seconds=wall_clock_seconds,
+        )
         persist(latest_path, final_step)
         logger.log(
             "run_end",
             step=final_step,
             tokens_seen=tokens_seen,
             best_validation_loss=best_validation_loss,
+            wall_clock_seconds=wall_clock_seconds,
             checkpoint=str(latest_path),
         )
     return latest_path

@@ -1,14 +1,14 @@
 # TinyLLM 详细系统架构
 
-> 本文描述 TinyLLM v0.2 的当前实现架构，重点解释数据、模型、训练恢复和生成推理如何协作，以及系统用什么机制保证可复现性与可验证性。
+> 本文描述 TinyLLM v0.3 的当前实现架构，重点解释数据、可组合现代模型、训练恢复、滚动 KV Cache 和实验比较如何协作，以及系统用什么机制保证可复现性与可验证性。
 
 ## 1. 文档信息
 
 | 项目 | 内容 |
 | --- | --- |
-| 产品版本 | TinyLLM v0.2 / Python 包 0.2.0 |
-| 架构文档版本 | v1.0 |
-| 对应需求 | [PRD-v0.2.md](PRD-v0.2.md) |
+| 产品版本 | TinyLLM v0.3 / Python 包 0.3.0 |
+| 架构文档版本 | v1.1 |
+| 对应需求 | [PRD-v0.3.md](PRD-v0.3.md)，兼容基线 [PRD-v0.2.md](PRD-v0.2.md) |
 | 验收证据 | [VERIFICATION.md](VERIFICATION.md) |
 | 更新日期 | 2026-08-20 |
 
@@ -20,8 +20,10 @@ TinyLLM 是教学优先的 Decoder-only Language Model 实现。系统架构围�
 2. Tokenizer、数据层、模型和训练器之间使用稳定接口，可以独立替换实现。
 3. 数据身份、模型身份和优化轨迹都有可持久化证据。
 4. CPU 上的中断恢复能够与连续训练进行位级等价验证。
-5. TinyGPT 推理支持 KV Cache，同时保留无缓存参考路径。
-6. 核心 Attention、Tokenizer 和训练逻辑保持可阅读、可测试，不用高级框架隐藏关键过程。
+5. TinyGPT 的 Norm、Position、MLP 和 K/V head 数可独立组合，同时保留 v0.2 classic 权重结构。
+6. learned position 使用安全整窗重建；RoPE 使用显式全局位置和有界 rolling KV Cache。
+7. Checkpoint 可形成版本化比较报告，显式判断数据、Tokenizer、Token 预算和 seed 是否可比。
+8. 核心 Attention、Tokenizer 和训练逻辑保持可阅读、可测试，不用高级框架隐藏关键过程。
 
 当前架构不是生产级推理服务，不包含分布式训练、混合精度、动态批处理、模型服务调度或不可信 Checkpoint 的安全反序列化。
 
@@ -53,6 +55,10 @@ flowchart LR
 
     Checkpoint --> GenerateApp[生成器]
     GenerateApp --> Text[Token IDs / 文本]
+
+    Checkpoint --> CompareApp[实验比较器]
+    Metrics --> CompareApp
+    CompareApp --> CompareResult[版本化 JSON / Markdown]
 ```
 
 系统由五类外部输入或输出组成：
@@ -67,12 +73,12 @@ flowchart LR
 
 | 层 | 主要模块 | 职责 |
 | --- | --- | --- |
-| 命令与应用编排层 | `tokenizer/train.py`、`prepare_data.py`、`train.py`、`evaluate.py`、`generate.py` | 解析 CLI、加载配置、组织完整用例 |
+| 命令与应用编排层 | `tokenizer/train.py`、`prepare_data.py`、`train.py`、`evaluate.py`、`generate.py`、`compare.py` | 解析 CLI、加载配置、组织完整用例 |
 | 配置层 | `config.py` | YAML 反序列化、类型转换、默认值、未知字段和约束校验 |
 | Tokenizer 领域层 | `tokenizer/base.py`、`char.py`、`byte_bpe.py` | 训练词表、编解码、状态序列化和恢复 |
 | 数据领域层 | `data.py`、`data_cache.py` | 文档读取、切分、编码、数据身份、缓存和 batch |
-| 模型领域层 | `model/bigram.py`、`attention.py`、`mlp.py`、`block.py`、`gpt.py` | Bigram 和 Decoder-only Transformer 前向计算 |
-| 训练与推理层 | `train.py`、`evaluate.py`、`generate.py` | 优化、验证、采样、KV Cache 生成 |
+| 模型领域层 | `model/bigram.py`、`norm.py`、`position.py`、`attention.py`、`mlp.py`、`block.py`、`gpt.py` | Bigram、RMSNorm、RoPE、MHA/GQA 和 Decoder-only Transformer |
+| 训练、推理与实验层 | `train.py`、`evaluate.py`、`generate.py`、`experiment.py`、`compare.py` | 优化、验证、采样、KV Cache、实验身份与比较 |
 | 持久化与运行时层 | `checkpoint.py`、`runtime.py` | Checkpoint、RNG、设备选择、日志和运行指标 |
 
 依赖方向遵循“应用层依赖领域层，领域层依赖配置和 PyTorch/NumPy 基础能力”。模型不会读取 YAML、语料或 Checkpoint；Tokenizer 也不依赖训练器。
@@ -93,14 +99,18 @@ src/tinyllm/
 ├── prepare_data.py           # 数据缓存 CLI
 ├── model/
 │   ├── bigram.py             # Bigram 基线
-│   ├── attention.py          # 显式多头因果自注意力
-│   ├── mlp.py                # Linear → GELU → Linear
+│   ├── norm.py               # RMSNorm 与 Norm 工厂
+│   ├── position.py           # RoPE 频率与旋转
+│   ├── attention.py          # 显式 MHA/GQA 因果自注意力
+│   ├── mlp.py                # GELU MLP / SwiGLU
 │   ├── block.py              # Pre-Norm Transformer Block
 │   └── gpt.py                # TinyGPT 与 PastKeyValues
 ├── checkpoint.py             # Checkpoint v1/v2 读取与恢复证据
 ├── train.py                  # 训练、验证、保存与恢复
 ├── evaluate.py               # Checkpoint 验证集评估
-└── generate.py               # 采样与 KV Cache 生成
+├── generate.py               # 采样、learned rebuild、RoPE rolling Cache
+├── experiment.py             # 实验身份与指标提取
+└── compare.py                # JSON/Markdown 比较报告
 ```
 
 ## 6. 配置架构
@@ -127,7 +137,7 @@ ExperimentConfig
 
 ### 6.3 ModelConfig
 
-定义 `bigram` 或 `gpt`、上下文长度、层数、隐藏维度、Attention 头数、FFN 维度、Dropout、Bias 和 Embedding 权重共享。
+定义 `bigram` 或 `gpt`、上下文长度、层数、隐藏维度、Query/KV head 数、FFN 维度、Norm、Position Encoding、MLP、Dropout、Bias 和 Embedding 权重共享。新增字段的 classic 默认值是 `layernorm`、`learned`、`gelu` 和 `n_kv_heads=n_heads`；因此缺失 v0.3 字段的 v0.2 配置会规范化为原结构。
 
 配置中的 `vocab_size=0` 表示由实际 Tokenizer 注入。构建模型前，系统使用 `with_vocab_size()` 生成有效模型配置；如果显式配置的词表大小与 Tokenizer 不一致，则立即失败。
 
@@ -284,43 +294,48 @@ Bigram 使用形状为 `[vocab_size, vocab_size]` 的 Embedding 表。每个输�
 input_ids [B,T] → token_embedding → logits [B,T,V]
 ```
 
-### 9.3 TinyGPT
+### 9.3 可组合 TinyGPT
 
 ```mermaid
 flowchart LR
     IDs[input_ids B×T] --> Tok[Token Embedding]
-    Pos[Learned Position Embedding] --> Add((+))
+    Pos{Position Encoding} --> Learned[Learned Embedding]
+    Pos --> RoPE[RoPE on Q/K]
+    Learned --> Add((+))
     Tok --> Add
     Add --> Drop[Embedding Dropout]
     Drop --> Blocks[N × TransformerBlock]
-    Blocks --> LN[Final LayerNorm]
-    LN --> Head[LM Head]
+    RoPE --> Blocks
+    Blocks --> Norm[Final LayerNorm / RMSNorm]
+    Norm --> Head[LM Head]
     Head --> Logits[logits B×T×V]
 ```
 
-TinyGPT 使用 learned absolute position embedding。默认 LM Head 与 Token Embedding 共享权重，但可由配置关闭。
+Classic TinyGPT 使用 learned absolute position embedding、LayerNorm、GELU MLP 和 MHA；其参数名和 shape 与 v0.2 相同。Modern 组件可正交选择 RMSNorm、RoPE、SwiGLU 和 GQA。RoPE 模型不创建 learned position 参数。默认 LM Head 与 Token Embedding 共享权重，但可由配置关闭。
 
 单个 Pre-Norm Block 的计算为：
 
 ```text
-x = x + CausalSelfAttention(LayerNorm(x))
-x = x + MLP(LayerNorm(x))
+x = x + CausalSelfAttention(ConfiguredNorm(x))
+x = x + ConfiguredMLP(ConfiguredNorm(x))
 ```
 
-MLP 为 `Linear(d_model,d_ff) → GELU → Linear(d_ff,d_model) → Dropout`。
+GELU MLP 为 `Linear(d_model,d_ff) → GELU → Linear(d_ff,d_model) → Dropout`。SwiGLU 分别计算 gate/value 上投影，经 `SiLU(gate) × value` 后执行 down projection；RMSNorm 使用 float32 RMS 统计且没有 bias。
 
-### 9.4 Causal Multi-head Attention
+### 9.4 Causal MHA/GQA 与 RoPE
 
 Attention 显式执行以下步骤：
 
-1. 一次线性投影生成 Q、K、V。
-2. 从 `[B,T,d_model]` 拆成 `[B,n_heads,T,head_dim]`。
-3. 计算 `Q @ K^T / sqrt(head_dim)`。
-4. 在 Softmax 前应用下三角 causal mask。
-5. Softmax 在 float32 中计算，再转回查询 dtype。
-6. Attention weights 聚合 V，多头合并后做输出投影。
+1. MHA classic 路径用原 `qkv_projection` 一次生成 Q/K/V；GQA 路径使用稳定的独立 Q/K/V 投影。
+2. Q 拆成 `[B,n_heads,T,head_dim]`，K/V 拆成 `[B,n_kv_heads,T,head_dim]`。
+3. RoPE 模式按显式全局位置旋转 Q/K；K 进入 Cache 后不再重新旋转。
+4. 计算前只在临时 Attention 视图中按 group 复制 K/V，持久化 Cache 不复制。
+5. 计算 `Q @ K^T / sqrt(head_dim)`。
+6. 在 Softmax 前应用因果 mask；长 RoPE 参考前向同时限制每个 Query 只能看到最近 `context_length` 个位置。
+7. Softmax 在 float32 中计算，再转回查询 dtype。
+8. Attention weights 聚合 V，多头合并后做输出投影。
 
-模型要求 `d_model % n_heads == 0`，且当前序列加缓存长度不能超过 `context_length`。
+模型要求 `d_model % n_heads == 0`、`n_heads % n_kv_heads == 0`；RoPE 还要求偶数 `head_dim`。cached forward 的总长度不能超过 `context_length`，无缓存 RoPE 严格参考允许完整前缀，但 Attention 可见窗口仍有界。
 
 ### 9.5 KV Cache API
 
@@ -328,16 +343,16 @@ Attention 显式执行以下步骤：
 
 ```text
 (key, value)
-key/value: [B, n_heads, cached_length, head_dim]
+key/value: [B, n_kv_heads, cached_length, head_dim]
 ```
 
-`CausalSelfAttention` 接收单层 `past_key_value`；`TransformerBlock` 透传并返回更新后的 Cache；`TinyGPT` 接收每层一个 Cache 的 `past_key_values`。
+`CausalSelfAttention` 接收单层 `past_key_value`；`TransformerBlock` 透传并返回更新后的 Cache；`TinyGPT` 使用 tuple-compatible `PastKeyValues` 聚合每层 Cache，并携带 `next_position` 与 `position_encoding` 身份。rolling eviction 替换张量时保留这两个元数据，因此错误的全局位置会在 Attention 计算前被拒绝。
 
 使用 Cache 时：
 
 - 当前 K/V 追加到历史 K/V。
 - causal mask 从 `past_length` 对应的行开始选择。
-- position IDs 为 `[past_length, ..., past_length + T - 1]`。
+- 当前 Token 的位置由 `position_offset` 显式定义；无淘汰的旧式调用仍兼容从 `past_length` 推断。
 - 层数、各层长度、batch、head、head_dim、dtype、device 和上下文上限均会校验。
 
 普通 `model(input_ids)` 仍只返回 logits；只有 `use_cache=True` 才返回 `(logits, updated_past_key_values)`。KV Cache 的一致性承诺限定在推理模式。
@@ -508,7 +523,7 @@ v0.1 Checkpoint 可直接用于评估和生成；只有继续训练时才需要 
 
 logits 的过滤顺序是 temperature → top-k → top-p。
 
-### 13.2 Cache 生成时序
+### 13.2 双 Cache 策略
 
 ```mermaid
 flowchart TD
@@ -517,16 +532,22 @@ flowchart TD
     Prefill --> Sample[采样 next token]
     Sample --> EOS{EOS 或达到上限?}
     EOS -- 是 --> Done[返回 GenerationResult]
-    EOS -- 否 --> Full{cached_length 已满?}
+    EOS -- 否 --> Position{Position 类型?}
+    Position -- learned --> Full{cached_length 已满?}
     Full -- 否 --> Decode[只输入新 Token<br/>追加 K/V]
     Decode --> Sample
     Full -- 是 --> Rebuild[取最新完整滑动窗口<br/>重新 prefill]
     Rebuild --> Sample
+    Position -- RoPE --> Evict{cached_length 已满?}
+    Evict -- 是 --> DropOld[左侧淘汰最旧 K/V]
+    Evict -- 否 --> RopeDecode[保留 Cache]
+    DropOld --> RopeDecode[只输入新 Token<br/>使用单调全局位置]
+    RopeDecode --> Sample
 ```
 
 TinyGPT 通过 `supports_kv_cache=True` 声明能力；Bigram 声明为 false 并自动使用无缓存参考路径。生成器不依赖具体模型类名。
 
-使用 learned absolute position embedding 时，一旦窗口滑动，保留旧 Cache 会让位置语义错误。因此上下文已满后必须对最新窗口完整 prefill，而不是简单丢弃最旧 K/V。
+使用 learned absolute position embedding 时，一旦窗口滑动，保留旧 Cache 会让位置语义错误，因此仍对最新窗口完整 prefill。RoPE 的 K 已绑定原全局位置：生成器在送入新 Token 前从每层 Cache 左侧淘汰旧 K/V，当前 Token 使用单调 `position_offset`，全程不重建。
 
 ### 13.3 一致性与工作量
 
@@ -539,8 +560,8 @@ CPU FP32 推理验收要求：
 在不重建且生成 `G` 个 Token 的场景中，Prompt 长度为 `P`：
 
 ```text
-KV Cache 输入 Token 数 = P + G - 1
-参考路径输入 Token 数 = Σ(P + i), i ∈ [0, G-1]
+RoPE KV Cache 输入 Token 数 = min(P, context_length) + G - 1
+RoPE 严格参考输入 Token 数 = Σ(min(P, context_length) + i), i ∈ [0, G-1]
 ```
 
 两条路径的 forward 调用次数相同，但 Cache 路径避免重复处理历史 Token。
@@ -556,6 +577,12 @@ KV Cache 输入 Token 数 = P + G - 1
 | `model_forward_calls` | 模型前向调用次数 |
 | `model_input_tokens` | 所有前向调用处理的输入 Token 总数 |
 | `cache_rebuilds` | 滑动窗口 Cache 重建次数 |
+| `cache_evictions` | RoPE rolling Cache 左侧淘汰的 Token 位置数 |
+| `peak_kv_cache_bytes` | 所有层 K/V Cache 的实际峰值字节数 |
+| `peak_kv_cache_bytes_per_layer` | 每一层 K/V Cache 的实际峰值字节数 |
+| `position_encoding` | 当前生成的 Position Encoding |
+| `position_parameters` | learned/RoPE 位置参数量 |
+| `theoretical_kv_cache_bytes_per_layer` / `all_layers` | 当前配置在上下文上限时的理论 Cache 字节数 |
 | `kv_cache_fallback_reason` | 不支持 Cache 时的回退原因，否则为 null |
 
 生成零个 Token 时即使请求了 Cache，`used_kv_cache` 也为 false。
@@ -574,10 +601,14 @@ KV Cache 输入 Token 数 = P + G - 1
 
 训练日志每行是一个独立 JSON 对象：
 
-- `run_start`：设备、dtype、参数统计、数据统计、恢复可信度。
+- `run_start`：完整有效配置及 SHA-256、设备/dtype、架构、参数、数据/Tokenizer/Git/Python/PyTorch 身份和恢复可信度。
 - `train`：step、tokens_seen、loss、perplexity、学习率、梯度范数、吞吐和设备内存。
 - `validation`：验证 loss、perplexity、best loss、是否改进。
-- `run_end`：最终 step、Token 数和 Checkpoint 路径。
+- `run_end`：最终 step、Token 数、wall-clock 和 Checkpoint 路径。可比较指标摘要同时写入 Checkpoint `extra_state`，使比较不依赖本机日志路径。
+
+### 14.4 实验比较
+
+`tinyllm-compare` 从两个或更多 Checkpoint 提取身份、参数、训练/验证指标，并在同一设备和固定 Prompt 上测量生成吞吐、模型输入 Token、Cache rebuild/eviction 和峰值字节。数据指纹、Tokenizer 指纹、训练 Token 预算或 seed 不一致时，报告明确标记 `comparable=false`；单 seed 比较始终附带统计证据有限警告。输出为版本化 JSON，可同时生成 Markdown 摘要。
 
 JSONL 同时输出到 stdout 和配置文件，便于命令行观察及后续脚本处理。
 
@@ -590,6 +621,7 @@ JSONL 同时输出到 stdout 和配置文件，便于命令行观察及后续脚
 | Latest Checkpoint | `checkpoints/<experiment>/latest.pt` | Trainer | 周期和训练结束更新 |
 | Best Checkpoint | `checkpoints/<experiment>/best.pt` | Trainer | 验证 loss 改进时更新 |
 | Metrics JSONL | `logs/*.jsonl` | Trainer | 追加写入 |
+| Comparison | `artifacts/comparisons/*.json` / `*.md` | Compare CLI | 按评审需求生成 |
 | Distribution | `dist/*.whl`, `dist/*.tar.gz` | 构建流程 | 发布产物 |
 
 本地语料、Artifact、Checkpoint 和日志默认被 Git 忽略。
@@ -601,10 +633,11 @@ JSONL 同时输出到 stdout 和配置文件，便于命令行观察及后续脚
 1. Tokenizer 指纹相同，Token ID 语义才被视为相同。
 2. 数据指纹相同，才允许复用 Token Cache 或执行 v2 恢复。
 3. `x[:,1:] == y[:,:-1]`，且采样起点必须存在后继 Token。
-4. 普通模型前向的序列长度不得超过上下文上限。
-5. Cache 层数、长度、shape、dtype 和 device 必须一致。
+4. learned-position 普通前向不得超过上下文上限；长 RoPE 参考前向必须使用有界局部因果 mask。
+5. Cache 层数、长度、`n_kv_heads`、shape、dtype 和 device 必须一致。
 6. 只有所有精确恢复证据通过校验，才能记录 `exact_resume=true`。
 7. 窗口滑动后必须重建 learned-position KV Cache。
+8. RoPE 超窗后必须只淘汰 K/V、保持全局位置单调，且 `cache_rebuilds == 0`。
 
 ### 16.2 原子性与故障恢复
 
@@ -616,7 +649,7 @@ JSONL 同时输出到 stdout 和配置文件，便于命令行观察及后续脚
 
 ### 16.3 安全边界
 
-Checkpoint 使用 `torch.load(..., weights_only=False)` 读取完整 Python/PyTorch 状态，因此只应加载可信来源文件。不可信模型格式迁移不属于 v0.2 范围。
+Checkpoint 使用 `torch.load(..., weights_only=False)` 读取完整 Python/PyTorch 状态，因此只应加载可信来源文件。不可信模型格式迁移不属于 v0.3 范围。
 
 缓存锁只保证同一主机上的构建协调，不承诺跨主机共享文件系统的一致性。
 
@@ -626,10 +659,10 @@ Checkpoint 使用 `torch.load(..., weights_only=False)` 读取完整 Python/PyTo
 
 - Tokenizer 往返、确定性、BPE merge 与边界测试。
 - 数据切分、batch 偏移、mmap 和缓存损坏/并发测试。
-- 模型 shape、因果性、参数量和单 batch 过拟合测试。
+- 模型 shape、因果性、参数量、RMSNorm/RoPE/SwiGLU/GQA 参考公式和单 batch 过拟合测试。
 - Checkpoint 兼容、严格校验和独立进程精确恢复测试。
-- KV Cache prefill、decode、重建、采样和工作量测试。
-- CLI 端到端训练、评估和生成测试。
+- KV Cache prefill、MHA/MQA/GQA bytes、learned rebuild、RoPE rolling、长序列采样和工作量测试。
+- CLI 端到端训练、评估、JSON 生成和实验比较测试。
 
 CI 执行：
 
@@ -637,8 +670,8 @@ CI 执行：
 dependency sync
   → ruff format --check
   → ruff check
-  → pytest + overall coverage >= 85%
-  → data_cache/checkpoint/gpt coverage >= 90%
+  → pytest + overall coverage >= 87%
+  → data_cache/checkpoint/gpt 及 v0.3 新模块 coverage >= 90%
   → source distribution + wheel build
 ```
 
@@ -675,7 +708,7 @@ dependency sync
 
 - 首次缓存构建会把原始文档和编码 Token ID 暂时放在内存中。
 - KV Cache 只服务单次生成调用，不跨请求共享。
-- 上下文滑动后会完整重建 Cache；没有环形 Cache 或 RoPE 位置重映射。
+- learned position 上下文滑动后仍会完整重建 Cache；RoPE 已支持有界 rolling eviction，但尚无预分配环形缓冲区。
 - 没有 FlashAttention、混合精度、`torch.compile` 或分布式训练。
 - 位级恢复的自动化承诺限定为相同 PyTorch 和运行设置下的 CPU FP32。
 - 没有生产服务层、鉴权、限流、在线监控和多租户隔离。

@@ -8,12 +8,39 @@ from torch import nn
 from tinyllm.config import ModelConfig
 from tinyllm.model.attention import KVCache
 from tinyllm.model.block import TransformerBlock
+from tinyllm.model.norm import build_norm
 
-PastKeyValues = tuple[KVCache, ...]
+
+class PastKeyValues(tuple[KVCache, ...]):
+    """Tuple-compatible layered Cache carrying the next global position."""
+
+    next_position: int
+    position_encoding: str
+
+    def __new__(
+        cls,
+        layers: tuple[KVCache, ...] | list[KVCache],
+        *,
+        next_position: int,
+        position_encoding: str,
+    ) -> PastKeyValues:
+        instance = super().__new__(cls, tuple(layers))
+        instance.next_position = int(next_position)
+        instance.position_encoding = position_encoding
+        return instance
+
+    def with_layers(self, layers: tuple[KVCache, ...]) -> PastKeyValues:
+        """Replace Cache tensors while retaining their global position identity."""
+
+        return PastKeyValues(
+            layers,
+            next_position=self.next_position,
+            position_encoding=self.position_encoding,
+        )
 
 
 class TinyGPT(nn.Module):
-    """A readable GPT-2-style model with learned position embeddings."""
+    """A readable GPT model with independently configurable modern components."""
 
     supports_kv_cache = True
 
@@ -24,14 +51,15 @@ class TinyGPT(nn.Module):
             raise ValueError("TinyGPT requires model.type='gpt'")
         self.config = config
         self.token_embedding = nn.Embedding(config.vocab_size, config.d_model)
-        self.position_embedding = nn.Embedding(config.context_length, config.d_model)
+        if config.position_encoding == "learned":
+            self.position_embedding = nn.Embedding(
+                config.context_length, config.d_model
+            )
         self.embedding_dropout = nn.Dropout(config.dropout)
         self.blocks = nn.ModuleList(
             [TransformerBlock(config) for _ in range(config.n_layers)]
         )
-        self.final_norm = nn.LayerNorm(
-            config.d_model, elementwise_affine=True, bias=config.bias
-        )
+        self.final_norm = build_norm(config)
         self.lm_head = nn.Linear(config.d_model, config.vocab_size, bias=False)
         self.apply(self._initialize_weights)
         if config.tie_embeddings:
@@ -41,6 +69,7 @@ class TinyGPT(nn.Module):
         self,
         input_ids: torch.Tensor,
         *,
+        position_offset: int = 0,
         past_key_values: PastKeyValues | None = None,
         use_cache: bool = False,
     ) -> torch.Tensor | tuple[torch.Tensor, PastKeyValues]:
@@ -51,22 +80,43 @@ class TinyGPT(nn.Module):
             raise ValueError("input_ids sequence length must be positive")
         if past_key_values is not None and not use_cache:
             raise ValueError("past_key_values requires use_cache=True")
-        layer_caches, past_length = self._validate_past_key_values(
-            past_key_values, batch_size=batch_size
+        layer_caches, past_length, cached_next_position = (
+            self._validate_past_key_values(past_key_values, batch_size=batch_size)
         )
         total_length = past_length + sequence_length
-        if total_length > self.config.context_length:
+        long_rope_reference = (
+            self.config.position_encoding == "rope"
+            and past_key_values is None
+            and not use_cache
+        )
+        if total_length > self.config.context_length and not long_rope_reference:
             raise ValueError(
                 f"Cached plus current sequence length {total_length} exceeds "
                 f"context length {self.config.context_length}"
             )
-        positions = torch.arange(past_length, total_length, device=input_ids.device)
-        hidden = self.token_embedding(input_ids) + self.position_embedding(positions)
+        resolved_offset = self._resolve_position_offset(
+            position_offset,
+            past_length=past_length,
+            sequence_length=sequence_length,
+            cached_next_position=cached_next_position,
+        )
+        positions = torch.arange(
+            resolved_offset,
+            resolved_offset + sequence_length,
+            device=input_ids.device,
+        )
+        hidden = self.token_embedding(input_ids)
+        attention_positions: torch.Tensor | None = None
+        if self.config.position_encoding == "learned":
+            hidden = hidden + self.position_embedding(positions)
+        else:
+            attention_positions = positions
         hidden = self.embedding_dropout(hidden)
         updated_caches: list[KVCache] = []
         for block, layer_cache in zip(self.blocks, layer_caches, strict=True):
             block_result = block(
                 hidden,
+                positions=attention_positions,
                 past_key_value=layer_cache,
                 use_cache=use_cache,
             )
@@ -78,17 +128,75 @@ class TinyGPT(nn.Module):
         hidden = self.final_norm(hidden)
         logits = self.lm_head(hidden)
         if use_cache:
-            return logits, tuple(updated_caches)
+            return logits, PastKeyValues(
+                updated_caches,
+                next_position=resolved_offset + sequence_length,
+                position_encoding=self.config.position_encoding,
+            )
         return logits
+
+    def _resolve_position_offset(
+        self,
+        position_offset: int,
+        *,
+        past_length: int,
+        sequence_length: int,
+        cached_next_position: int | None,
+    ) -> int:
+        if isinstance(position_offset, bool) or not isinstance(position_offset, int):
+            raise ValueError("position_offset must be an integer")
+        if position_offset < 0:
+            raise ValueError("position_offset cannot be negative")
+        if (
+            self.config.position_encoding == "rope"
+            and cached_next_position is not None
+            and position_offset == 0
+        ):
+            raise ValueError(
+                "RoPE cached decode requires an explicit non-zero position_offset"
+            )
+        if (
+            self.config.position_encoding == "rope"
+            and cached_next_position is not None
+            and position_offset != cached_next_position
+        ):
+            raise ValueError(
+                "RoPE position_offset does not match the Cache next position"
+            )
+        # A zero offset with a learned-position cache is the v0.2 spelling.
+        if past_length and position_offset == 0:
+            if self.config.position_encoding == "learned":
+                position_offset = past_length
+            else:
+                raise ValueError(
+                    "RoPE cached decode requires an explicit non-zero position_offset"
+                )
+        if past_length:
+            if self.config.position_encoding == "learned":
+                if position_offset != past_length:
+                    raise ValueError(
+                        "Learned-position cache requires position_offset to match "
+                        "the cached length"
+                    )
+            elif position_offset < past_length:
+                raise ValueError(
+                    "RoPE position_offset is incompatible with cached positions"
+                )
+        if (
+            self.config.position_encoding == "learned"
+            and position_offset + sequence_length > self.config.context_length
+        ):
+            raise ValueError("Learned positions exceed the configured context")
+        return position_offset
 
     def _validate_past_key_values(
         self,
         past_key_values: PastKeyValues | None,
         *,
         batch_size: int,
-    ) -> tuple[tuple[KVCache | None, ...], int]:
+    ) -> tuple[tuple[KVCache | None, ...], int, int | None]:
         if past_key_values is None:
-            return tuple(None for _ in self.blocks), 0
+            return tuple(None for _ in self.blocks), 0, None
         if len(past_key_values) != len(self.blocks):
             raise ValueError("past_key_values must contain one cache per layer")
         lengths: set[int] = set()
@@ -100,7 +208,15 @@ class TinyGPT(nn.Module):
             lengths.add(int(key.shape[2]))
         if len(lengths) != 1:
             raise ValueError("All layer caches must have the same sequence length")
-        return tuple(past_key_values), lengths.pop()
+        past_length = lengths.pop()
+        cached_next_position: int | None = None
+        if isinstance(past_key_values, PastKeyValues):
+            if past_key_values.position_encoding != self.config.position_encoding:
+                raise ValueError("Cache position encoding does not match the model")
+            cached_next_position = past_key_values.next_position
+            if cached_next_position < past_length:
+                raise ValueError("Cache next position is incompatible with its length")
+        return tuple(past_key_values), past_length, cached_next_position
 
     @staticmethod
     def _initialize_weights(module: nn.Module) -> None:

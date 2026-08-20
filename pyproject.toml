@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tinyllm-from-scratch"
-version = "0.2.0"
+version = "0.3.0"
 description = "An educational decoder-only language model implemented from scratch with PyTorch"
 readme = "README.md"
 requires-python = ">=3.10,<3.14"
@@ -27,6 +27,7 @@ tinyllm-prepare-data = "tinyllm.prepare_data:main"
 tinyllm-train = "tinyllm.train:main"
 tinyllm-evaluate = "tinyllm.evaluate:main"
 tinyllm-generate = "tinyllm.generate:main"
+tinyllm-compare = "tinyllm.compare:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

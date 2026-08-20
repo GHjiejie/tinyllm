@@ -58,6 +58,21 @@ def device_memory_bytes(device: torch.device) -> int | None:
     return None
 
 
+def reset_peak_device_memory(device: torch.device) -> None:
+    """Reset backend peak-memory counters when the backend supports them."""
+
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+
+
+def peak_device_memory_bytes(device: torch.device) -> int | None:
+    """Return peak allocated memory, or the best available backend proxy."""
+
+    if device.type == "cuda":
+        return int(torch.cuda.max_memory_allocated(device))
+    return device_memory_bytes(device)
+
+
 def safe_perplexity(loss: float) -> float:
     """Exponentiate loss without overflowing Python floats."""
 

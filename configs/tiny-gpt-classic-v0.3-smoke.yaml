@@ -1,0 +1,49 @@
+name: sample-tiny-gpt-classic-v0.3-smoke
+seed: 1337
+
+data:
+  train_files:
+    - data/sample.txt
+  validation_fraction: 0.1
+  cleaning: none
+  add_eos_between_documents: true
+  cache_enabled: true
+  cache_dir: artifacts/token-cache
+
+tokenizer:
+  type: char
+  path: artifacts/v0.3-char-tokenizer.json
+
+model:
+  type: gpt
+  context_length: 64
+  n_layers: 2
+  d_model: 64
+  n_heads: 4
+  n_kv_heads: 4
+  d_ff: 256
+  norm_type: layernorm
+  norm_epsilon: 1.0e-5
+  position_encoding: learned
+  rope_base: 10000.0
+  mlp_type: gelu
+  dropout: 0.0
+  bias: true
+  tie_embeddings: true
+
+training:
+  batch_size: 8
+  max_steps: 50
+  learning_rate: 0.001
+  min_learning_rate: 0.0001
+  weight_decay: 0.1
+  gradient_clip: 1.0
+  lr_schedule: cosine
+  warmup_steps: 5
+  eval_interval: 10
+  eval_batches: 5
+  log_interval: 5
+  checkpoint_interval: 25
+  checkpoint_dir: checkpoints/tiny-gpt-classic-v0.3-smoke
+  log_path: logs/tiny-gpt-classic-v0.3-smoke.jsonl
+  device: cpu

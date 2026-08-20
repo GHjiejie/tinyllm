@@ -8,6 +8,7 @@ from torch import nn
 from tinyllm.config import ModelConfig
 from tinyllm.model.attention import CausalSelfAttention, KVCache
 from tinyllm.model.mlp import MLP
+from tinyllm.model.norm import build_norm
 
 
 class TransformerBlock(nn.Module):
@@ -15,24 +16,22 @@ class TransformerBlock(nn.Module):
 
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
-        self.attention_norm = nn.LayerNorm(
-            config.d_model, elementwise_affine=True, bias=config.bias
-        )
+        self.attention_norm = build_norm(config)
         self.attention = CausalSelfAttention(config)
-        self.mlp_norm = nn.LayerNorm(
-            config.d_model, elementwise_affine=True, bias=config.bias
-        )
+        self.mlp_norm = build_norm(config)
         self.mlp = MLP(config)
 
     def forward(
         self,
         inputs: torch.Tensor,
         *,
+        positions: torch.Tensor | None = None,
         past_key_value: KVCache | None = None,
         use_cache: bool = False,
     ) -> torch.Tensor | tuple[torch.Tensor, KVCache]:
         attention_result = self.attention(
             self.attention_norm(inputs),
+            positions=positions,
             past_key_value=past_key_value,
             use_cache=use_cache,
         )

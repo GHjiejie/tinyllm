@@ -4,7 +4,7 @@ TinyLLM is a small, readable decoder-only language model implemented from scratc
 
 The project deliberately implements its own character tokenizer, byte-level BPE trainer, shifted-token dataset, causal multi-head attention, GPT blocks, training loop, checkpoint format, and sampling code. It does not use Hugging Face Transformers, Hugging Face Tokenizers, `torch.nn.Transformer`, or fused attention for the core learning path.
 
-The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), and the v0.2 caching, exact-resume, and KV Cache scope is defined in [docs/PRD-v0.2.md](docs/PRD-v0.2.md). The proposed modern-architecture roadmap is defined in [docs/PRD-v0.3.md](docs/PRD-v0.3.md). The detailed component and runtime architecture is documented in [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), the v0.2 caching and exact-resume scope in [docs/PRD-v0.2.md](docs/PRD-v0.2.md), and the implemented v0.3 modern-architecture scope in [docs/PRD-v0.3.md](docs/PRD-v0.3.md). The detailed component and runtime architecture is documented in [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md), while the layered, diagram-first feature design library starts at [docs/design-concepts/README.md](docs/design-concepts/README.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## What is included
 
@@ -12,13 +12,14 @@ The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), and the v0.2
 - Leakage-safe raw-text train/validation splitting.
 - Content-addressed compact token caches backed by read-only NumPy mmap.
 - Reproducible random training batches and deterministic validation batches.
-- Bigram baseline and pre-norm TinyGPT.
-- Explicit Q/K/V projection, causal mask, multi-head attention, and GELU MLP.
+- Bigram baseline and pre-norm TinyGPT with independently configurable classic or modern components.
+- LayerNorm/RMSNorm, learned positions/RoPE, GELU/SwiGLU, and MHA/GQA/MQA.
 - AdamW, optional warmup/cosine decay, gradient clipping, JSONL metrics, and validation.
 - Checkpoint v2 with model, optimizer, tokenizer, data identity, optimization signature, runtime identity, and RNG state.
 - Strict CPU resume tests proving interrupted and continuous training are bitwise identical.
-- TinyGPT KV Cache prefill, incremental decode, and sliding-window rebuild.
+- TinyGPT KV Cache prefill, learned-position sliding-window rebuild, and RoPE rolling eviction.
 - Greedy, temperature, top-k, and top-p generation.
+- Versioned JSON/Markdown experiment comparison with identity and comparability checks.
 - CPU, CUDA, and Apple MPS device selection.
 
 ## Setup
@@ -66,6 +67,31 @@ uv run python -m tinyllm.generate \
 ```
 
 TinyGPT declares KV Cache capability and uses it by default. Add `--no-kv-cache` to run the full-prefix reference path against the same checkpoint. Bigram automatically uses its original reference path. Generation results distinguish whether caching was requested, actually used, or rejected by a model capability fallback.
+
+Train the all-modern smoke profile and inspect structured generation statistics:
+
+```bash
+uv run python -m tinyllm.tokenizer.train \
+  --config configs/tiny-gpt-classic-v0.3-smoke.yaml
+uv run python -m tinyllm.train \
+  --config configs/tiny-gpt-classic-v0.3-smoke.yaml
+uv run python -m tinyllm.train --config configs/tiny-gpt-modern-smoke.yaml
+uv run python -m tinyllm.generate \
+  --checkpoint checkpoints/tiny-gpt-modern-smoke/latest.pt \
+  --prompt "研究员" \
+  --max-new-tokens 100 \
+  --json
+```
+
+Compare classic and modern runs trained with the same data and Token budget:
+
+```bash
+uv run python -m tinyllm.compare \
+  --run classic=checkpoints/tiny-gpt-classic-v0.3-smoke/latest.pt \
+  --run modern=checkpoints/tiny-gpt-modern-smoke/latest.pt \
+  --output artifacts/comparisons/classic-vs-modern.json \
+  --markdown artifacts/comparisons/classic-vs-modern.md
+```
 
 Train and inspect Byte-level BPE independently:
 
@@ -128,6 +154,9 @@ The bundled configs serve different purposes:
 | `configs/bigram.yaml` | Validate the full pipeline with the Bigram baseline |
 | `configs/tiny-gpt-smoke.yaml` | Train a fast two-layer character TinyGPT |
 | `configs/tiny-gpt.yaml` | Target approximately 4M-parameter Byte-BPE experiment |
+| `configs/tiny-gpt-classic-v0.3-smoke.yaml` | CPU classic baseline for v0.3 comparison |
+| `configs/tiny-gpt-modern-smoke.yaml` | CPU-scale RMSNorm/RoPE/SwiGLU/GQA smoke experiment |
+| `configs/tiny-gpt-modern.yaml` | Parameter-near modern Byte-BPE experiment |
 
 Training writes raw JSONL events containing loss, perplexity, learning rate, gradient norm, tokens per second, tokens seen, and available device memory. Local corpora, logs, tokenizers, and checkpoints are ignored by Git.
 
@@ -142,11 +171,11 @@ uv run pytest
 Run the release coverage gates:
 
 ```bash
-uv run pytest --cov=tinyllm --cov-report=json:coverage.json --cov-fail-under=85
+uv run pytest --cov=tinyllm --cov-report=json:coverage.json --cov-fail-under=87
 uv run python scripts/check_coverage.py coverage.json
 ```
 
-The tests cover tokenizer round trips, dataset shifting, deterministic mmap batches, cache invalidation and corruption recovery, logits shape, causal invariance, one-batch overfitting, checkpoint compatibility, exact resume, KV Cache parity and rebuilds, sampling constraints, and exact parameter counting.
+The tests cover tokenizer round trips, dataset shifting, deterministic mmap batches, cache invalidation and corruption recovery, modern-component reference formulas, causal invariance, one-batch overfitting, checkpoint compatibility, exact resume, MHA/GQA/MQA Cache bytes, learned rebuild and RoPE rolling parity, comparison reports, sampling constraints, and exact parameter counting.
 
 ## Repository layout
 
@@ -161,7 +190,10 @@ src/tinyllm/prepare_data.py Explicit token-cache preparation CLI
 src/tinyllm/train.py     Optimization, validation, logging, and checkpoint loop
 src/tinyllm/evaluate.py  Deterministic validation CLI
 src/tinyllm/generate.py  Reference and KV-cached autoregressive sampling CLI
+src/tinyllm/experiment.py Experiment identity and metric extraction
+src/tinyllm/compare.py   Versioned JSON/Markdown run-comparison CLI
 docs/PRD-v0.2.md         v0.2 product requirements and acceptance criteria
+docs/PRD-v0.3.md         v0.3 modern architecture requirements and acceptance criteria
 tests/                   Fast correctness and end-to-end tests
 ```
 

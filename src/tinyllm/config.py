@@ -139,6 +139,22 @@ class ModelConfig:
     dropout: float = 0.0
     bias: bool = True
     tie_embeddings: bool = True
+    norm_type: str = "layernorm"
+    norm_epsilon: float = 1.0e-5
+    position_encoding: str = "learned"
+    rope_base: float = 10000.0
+    mlp_type: str = "gelu"
+    n_kv_heads: int | None = None
+
+    def __post_init__(self) -> None:
+        """Canonicalize direct construction as well as YAML-loaded configs."""
+
+        object.__setattr__(self, "type", self.type.lower())
+        object.__setattr__(self, "norm_type", self.norm_type.lower())
+        object.__setattr__(self, "position_encoding", self.position_encoding.lower())
+        object.__setattr__(self, "mlp_type", self.mlp_type.lower())
+        if self.n_kv_heads is None:
+            object.__setattr__(self, "n_kv_heads", self.n_heads)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ModelConfig:
@@ -155,6 +171,12 @@ class ModelConfig:
                 "dropout",
                 "bias",
                 "tie_embeddings",
+                "norm_type",
+                "norm_epsilon",
+                "position_encoding",
+                "rope_base",
+                "mlp_type",
+                "n_kv_heads",
             },
             "model",
         )
@@ -169,6 +191,14 @@ class ModelConfig:
             dropout=float(data.get("dropout", 0.0)),
             bias=bool(data.get("bias", True)),
             tie_embeddings=bool(data.get("tie_embeddings", True)),
+            norm_type=str(data.get("norm_type", "layernorm")),
+            norm_epsilon=float(data.get("norm_epsilon", 1.0e-5)),
+            position_encoding=str(data.get("position_encoding", "learned")),
+            rope_base=float(data.get("rope_base", 10000.0)),
+            mlp_type=str(data.get("mlp_type", "gelu")),
+            n_kv_heads=(
+                None if data.get("n_kv_heads") is None else int(data["n_kv_heads"])
+            ),
         )
         config.validate(allow_missing_vocab=True)
         return config
@@ -190,12 +220,31 @@ class ModelConfig:
             raise ValueError("model.vocab_size must be positive")
         if self.context_length <= 0:
             raise ValueError("model.context_length must be positive")
+        if self.norm_type not in {"layernorm", "rmsnorm"}:
+            raise ValueError("model.norm_type must be 'layernorm' or 'rmsnorm'")
+        if self.position_encoding not in {"learned", "rope"}:
+            raise ValueError("model.position_encoding must be 'learned' or 'rope'")
+        if self.mlp_type not in {"gelu", "swiglu"}:
+            raise ValueError("model.mlp_type must be 'gelu' or 'swiglu'")
+        if self.norm_epsilon <= 0:
+            raise ValueError("model.norm_epsilon must be positive")
+        if self.rope_base <= 1:
+            raise ValueError("model.rope_base must be greater than 1")
         if self.type == "gpt":
             for name in ("n_layers", "d_model", "n_heads", "d_ff"):
                 if getattr(self, name) <= 0:
                     raise ValueError(f"model.{name} must be positive")
             if self.d_model % self.n_heads != 0:
                 raise ValueError("model.d_model must be divisible by model.n_heads")
+            if self.n_kv_heads is None:
+                raise RuntimeError("model.n_kv_heads was not normalized")
+            if not 1 <= self.n_kv_heads <= self.n_heads:
+                raise ValueError("model.n_kv_heads must be between 1 and model.n_heads")
+            if self.n_heads % self.n_kv_heads != 0:
+                raise ValueError("model.n_heads must be divisible by model.n_kv_heads")
+            head_dim = self.d_model // self.n_heads
+            if self.position_encoding == "rope" and head_dim % 2 != 0:
+                raise ValueError("RoPE requires an even attention head dimension")
             if not 0.0 <= self.dropout < 1.0:
                 raise ValueError("model.dropout must be in [0, 1)")
 

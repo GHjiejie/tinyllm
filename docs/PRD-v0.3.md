@@ -1,4 +1,4 @@
-# TinyLLM v0.3 产品需求文档（建议稿）
+# TinyLLM v0.3 产品需求文档
 
 > 在保持经典 TinyGPT 教学路径和 v0.2 可复现能力的前提下，使现代 Decoder 架构组件可插拔、可验证、可公平比较，并让 RoPE 推理支持无需整窗重建的滚动 KV Cache。
 
@@ -9,7 +9,7 @@
 | 产品版本 | TinyLLM v0.3 |
 | Python 包版本 | 0.3.0 |
 | 文档版本 | v1.0 |
-| 文档状态 | 建议稿，待评审确认 |
+| 文档状态 | 已实现并通过验收 |
 | 基线版本 | v0.2 |
 | 更新日期 | 2026-08-20 |
 
@@ -377,7 +377,7 @@ Cache 中的 K 已经按其原始全局位置旋转，淘汰时不得重新旋�
 
 ### V03-KV-003 参考路径
 
-无缓存 RoPE 参考路径对最后一个窗口执行完整 forward，并传入该窗口在完整序列中的全局起始位置。cached 与 uncached 路径必须使用相同全局位置语义。
+无缓存 RoPE 参考路径先把超长 Prompt 截为与 cached prefill 相同的有效 Prompt，再对“有效 Prompt + 已生成 Token”的完整前缀执行局部因果 Attention：每个 Query 仍只可见最近 `context_length` 个位置，但保留早期 Token 逐层形成的隐藏状态语义。这样才能与不重算历史隐藏状态的 rolling Cache 严格等价；每一步只对最后一个窗口重新执行完整 forward 会在第二层及以后丢失被淘汰位置经由历史隐藏状态产生的间接影响，不能作为严格等价参考。cached 与 uncached 路径必须使用相同全局位置和局部窗口语义。
 
 ### V03-KV-004 可观测性
 
@@ -656,10 +656,10 @@ Classic/modern 对比包含身份、参数、loss、吞吐和内存
 系统架构、README、验证记录和发布包同步更新
 ```
 
-## 24. 评审时需要确认
+## 24. 实施决策
 
-1. v0.3 是否以四个现代组件全部交付为版本门槛，还是拆成 v0.3/v0.4 两个版本。
-2. 正式 modern 配置采用参数量近似匹配，还是固定 `d_model/d_ff` 直接比较组件成本。
-3. 比较实验最低需要单 seed 机制验证，还是至少三个 seed 才允许比较 validation loss。
-4. RoPE rolling Cache 是否只支持单 Token decode，还是同时支持带 past 的多 Token chunk。
-5. 比较报告只生成 JSON/Markdown，还是同时增加 CSV 便于绘图分析。
+1. v0.3 一次性交付 RMSNorm、RoPE、SwiGLU 和 GQA，并保持四个开关正交。
+2. 正式 modern 配置采用近似参数匹配；报告仍显示绝对参数量与差异比例。
+3. 最低 smoke 使用单 seed，并强制标记统计证据有限；多 seed 质量结论留给正式实验。
+4. 公开生成器使用单 Token rolling decode；模型 API 支持未超过 Cache 容量的多 Token chunk。
+5. 比较器输出版本化 JSON 和可选 Markdown；v0.3 不增加 CSV。

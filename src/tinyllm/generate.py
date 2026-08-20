@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import torch
@@ -14,7 +15,12 @@ from tinyllm.checkpoint import (
     validate_checkpoint_tokenizer,
 )
 from tinyllm.config import ExperimentConfig
-from tinyllm.model import build_model
+from tinyllm.model import (
+    architecture_report,
+    build_model,
+    kv_cache_layer_nbytes,
+    kv_cache_nbytes,
+)
 from tinyllm.model.gpt import PastKeyValues
 from tinyllm.runtime import select_device, set_seed
 from tinyllm.tokenizer import Tokenizer, tokenizer_from_dict
@@ -33,6 +39,18 @@ class GenerationResult:
     model_forward_calls: int
     model_input_tokens: int
     cache_rebuilds: int
+    cache_evictions: int
+    peak_kv_cache_bytes: int
+    peak_kv_cache_bytes_per_layer: tuple[int, ...]
+    position_encoding: str | None
+    norm_type: str | None
+    mlp_type: str | None
+    n_heads: int | None
+    n_kv_heads: int | None
+    query_to_kv_group_size: int | None
+    position_parameters: int
+    theoretical_kv_cache_bytes_per_layer: int
+    theoretical_kv_cache_bytes_all_layers: int
     kv_cache_fallback_reason: str | None
 
 
@@ -120,6 +138,7 @@ def generate_tokens(
             raise ValueError("An empty prompt requires a BOS token")
         token_ids = [tokenizer.bos_id]
     prompt_length = len(token_ids)
+    effective_prompt_start = max(0, prompt_length - context_length)
     set_seed(seed)
     generator: torch.Generator | None = None
     if device.type in {"cpu", "cuda"}:
@@ -139,23 +158,59 @@ def generate_tokens(
     model_forward_calls = 0
     model_input_tokens = 0
     cache_rebuilds = 0
+    cache_evictions = 0
+    peak_kv_cache_bytes = 0
+    peak_kv_cache_bytes_per_layer: tuple[int, ...] = ()
+    model_config = getattr(model, "config", None)
+    position_encoding = getattr(model_config, "position_encoding", None)
+    architecture = architecture_report(model, cache_length=context_length)
+
+    def observe_cache(cache: PastKeyValues) -> None:
+        nonlocal peak_kv_cache_bytes, peak_kv_cache_bytes_per_layer
+        current_layers = kv_cache_layer_nbytes(cache)
+        if not peak_kv_cache_bytes_per_layer:
+            peak_kv_cache_bytes_per_layer = current_layers
+        else:
+            peak_kv_cache_bytes_per_layer = tuple(
+                max(previous, current)
+                for previous, current in zip(
+                    peak_kv_cache_bytes_per_layer, current_layers, strict=True
+                )
+            )
+        peak_kv_cache_bytes = max(peak_kv_cache_bytes, kv_cache_nbytes(cache))
+
     try:
         next_logits: torch.Tensor | None = None
         past_key_values: PastKeyValues | None = None
         if cache_enabled:
             prefill_ids = token_ids[-context_length:]
             model_input = torch.tensor([prefill_ids], dtype=torch.long, device=device)
-            prefill_logits, past_key_values = model(model_input, use_cache=True)
+            prefill_offset = prompt_length - len(prefill_ids)
+            prefill_logits, past_key_values = model(
+                model_input,
+                position_offset=(prefill_offset if position_encoding == "rope" else 0),
+                use_cache=True,
+            )
             used_kv_cache = True
             next_logits = prefill_logits[:, -1, :]
             model_forward_calls += 1
             model_input_tokens += len(prefill_ids)
+            observe_cache(past_key_values)
 
         for token_index in range(max_new_tokens):
             if not cache_enabled:
-                model_ids = token_ids[-context_length:]
+                model_ids = (
+                    token_ids[effective_prompt_start:]
+                    if position_encoding == "rope"
+                    else token_ids[-context_length:]
+                )
                 model_input = torch.tensor([model_ids], dtype=torch.long, device=device)
-                model_output = model(model_input)
+                if position_encoding == "rope":
+                    model_output = model(
+                        model_input, position_offset=effective_prompt_start
+                    )
+                else:
+                    model_output = model(model_input)
                 next_logits = model_output[:, -1, :]
                 model_forward_calls += 1
                 model_input_tokens += len(model_ids)
@@ -177,7 +232,39 @@ def generate_tokens(
                 if past_key_values is None:
                     raise RuntimeError("KV cache was not returned by TinyGPT")
                 cached_length = int(past_key_values[0][0].shape[2])
-                if cached_length < context_length:
+                if position_encoding == "rope":
+                    if cached_length >= context_length:
+                        retained_length = max(0, context_length - 1)
+                        eviction_count = cached_length - retained_length
+                        start = cached_length - retained_length
+                        retained_layers = tuple(
+                            (
+                                keys[:, :, start:, :],
+                                values[:, :, start:, :],
+                            )
+                            for keys, values in past_key_values
+                        )
+                        if isinstance(past_key_values, PastKeyValues):
+                            past_key_values = past_key_values.with_layers(
+                                retained_layers
+                            )
+                        else:
+                            past_key_values = retained_layers
+                        cache_evictions += eviction_count
+                    model_input = torch.tensor(
+                        [[next_id]], dtype=torch.long, device=device
+                    )
+                    decode_logits, past_key_values = model(
+                        model_input,
+                        position_offset=len(token_ids) - 1,
+                        past_key_values=past_key_values,
+                        use_cache=True,
+                    )
+                    next_logits = decode_logits[:, -1, :]
+                    model_forward_calls += 1
+                    model_input_tokens += 1
+                    observe_cache(past_key_values)
+                elif cached_length < context_length:
                     model_input = torch.tensor(
                         [[next_id]], dtype=torch.long, device=device
                     )
@@ -189,6 +276,7 @@ def generate_tokens(
                     next_logits = decode_logits[:, -1, :]
                     model_forward_calls += 1
                     model_input_tokens += 1
+                    observe_cache(past_key_values)
                 else:
                     rebuild_ids = token_ids[-context_length:]
                     model_input = torch.tensor(
@@ -199,6 +287,7 @@ def generate_tokens(
                     model_forward_calls += 1
                     model_input_tokens += len(rebuild_ids)
                     cache_rebuilds += 1
+                    observe_cache(past_key_values)
     finally:
         model.train(was_training)
 
@@ -213,6 +302,22 @@ def generate_tokens(
         model_forward_calls=model_forward_calls,
         model_input_tokens=model_input_tokens,
         cache_rebuilds=cache_rebuilds,
+        cache_evictions=cache_evictions,
+        peak_kv_cache_bytes=peak_kv_cache_bytes,
+        peak_kv_cache_bytes_per_layer=peak_kv_cache_bytes_per_layer,
+        position_encoding=architecture["position_encoding"],
+        norm_type=architecture["norm_type"],
+        mlp_type=architecture["mlp_type"],
+        n_heads=architecture["n_heads"],
+        n_kv_heads=architecture["n_kv_heads"],
+        query_to_kv_group_size=architecture["query_to_kv_group_size"],
+        position_parameters=architecture["position_parameters"],
+        theoretical_kv_cache_bytes_per_layer=architecture[
+            "theoretical_kv_cache_bytes_per_layer"
+        ],
+        theoretical_kv_cache_bytes_all_layers=architecture[
+            "theoretical_kv_cache_bytes_all_layers"
+        ],
         kv_cache_fallback_reason=kv_cache_fallback_reason,
     )
 
@@ -277,6 +382,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--device", default="auto", choices=["auto", "cpu", "cuda", "mps"]
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print text and generation statistics as JSON",
+    )
     return parser
 
 
@@ -295,7 +405,10 @@ def main() -> None:
         add_bos=args.add_bos,
         use_kv_cache=not args.no_kv_cache,
     )
-    print(result.text)
+    if args.json:
+        print(json.dumps(asdict(result), ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(result.text)
 
 
 if __name__ == "__main__":

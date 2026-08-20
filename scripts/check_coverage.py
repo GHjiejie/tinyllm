@@ -1,4 +1,4 @@
-"""Enforce per-module coverage gates recorded in the v0.2 PRD."""
+"""Enforce per-module coverage gates recorded in the v0.2/v0.3 PRDs."""
 
 from __future__ import annotations
 
@@ -9,7 +9,11 @@ from pathlib import Path
 THRESHOLDS = {
     "src/tinyllm/data_cache.py": 90.0,
     "src/tinyllm/checkpoint.py": 90.0,
+    "src/tinyllm/compare.py": 90.0,
+    "src/tinyllm/experiment.py": 90.0,
     "src/tinyllm/model/gpt.py": 90.0,
+    "src/tinyllm/model/norm.py": 90.0,
+    "src/tinyllm/model/position.py": 90.0,
 }
 
 
