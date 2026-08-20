@@ -76,6 +76,12 @@ def test_kv_cache_validation_rejects_incompatible_state() -> None:
         )
     with pytest.raises(ValueError, match="one cache per layer"):
         model(tokens[:, :1], past_key_values=cache[:1], use_cache=True)
+    wrong_dtype = tuple((key.double(), value.double()) for key, value in cache)
+    with pytest.raises(ValueError, match="dtype"):
+        model(tokens[:, :1], past_key_values=wrong_dtype, use_cache=True)
+    wrong_heads = tuple((key[:, :3], value[:, :3]) for key, value in cache)
+    with pytest.raises(ValueError, match="shape"):
+        model(tokens[:, :1], past_key_values=wrong_heads, use_cache=True)
 
 
 def test_cached_generation_matches_reference_and_processes_fewer_tokens() -> None:
@@ -101,10 +107,14 @@ def test_cached_generation_matches_reference_and_processes_fewer_tokens() -> Non
         use_kv_cache=False,
     )
     assert cached.token_ids == reference.token_ids
+    assert cached.kv_cache_requested is True
     assert cached.used_kv_cache is True
+    assert cached.kv_cache_fallback_reason is None
+    assert reference.kv_cache_requested is False
     assert reference.used_kv_cache is False
     assert cached.model_forward_calls == reference.model_forward_calls == 6
-    assert cached.model_input_tokens < reference.model_input_tokens
+    assert cached.model_input_tokens == 2 + 6 - 1
+    assert reference.model_input_tokens == sum(2 + index for index in range(6))
     assert cached.cache_rebuilds == 0
 
 
@@ -149,5 +159,47 @@ def test_bigram_generation_automatically_uses_reference_path() -> None:
         greedy=True,
         use_kv_cache=True,
     )
+    assert result.kv_cache_requested is True
     assert result.used_kv_cache is False
+    assert result.kv_cache_fallback_reason == "model_does_not_support_kv_cache"
     assert result.model_forward_calls == 2
+
+
+def test_cached_sampling_matches_reference_for_fixed_seed() -> None:
+    model, tokenizer = _model_and_tokenizer(context_length=16)
+    arguments = {
+        "context_length": 16,
+        "max_new_tokens": 8,
+        "device": torch.device("cpu"),
+        "temperature": 0.7,
+        "top_k": 7,
+        "top_p": 0.8,
+        "seed": 912,
+    }
+
+    cached = generate_tokens(model, tokenizer, "天地", use_kv_cache=True, **arguments)
+    reference = generate_tokens(
+        model, tokenizer, "天地", use_kv_cache=False, **arguments
+    )
+
+    assert cached.token_ids == reference.token_ids
+
+
+def test_zero_token_generation_does_not_claim_cache_usage() -> None:
+    model, tokenizer = _model_and_tokenizer()
+
+    result = generate_tokens(
+        model,
+        tokenizer,
+        "天地",
+        context_length=12,
+        max_new_tokens=0,
+        device=torch.device("cpu"),
+        use_kv_cache=True,
+    )
+
+    assert result.kv_cache_requested is True
+    assert result.used_kv_cache is False
+    assert result.kv_cache_fallback_reason is None
+    assert result.model_forward_calls == 0
+    assert result.model_input_tokens == 0

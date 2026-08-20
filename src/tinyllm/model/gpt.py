@@ -15,6 +15,8 @@ PastKeyValues = tuple[KVCache, ...]
 class TinyGPT(nn.Module):
     """A readable GPT-2-style model with learned position embeddings."""
 
+    supports_kv_cache = True
+
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
         config.validate()

@@ -7,10 +7,13 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品版本 | TinyLLM v0.2 |
-| 文档版本 | v1.0 |
+| 文档版本 | v1.1 |
 | 文档状态 | 已确认，可进入开发 |
 | 基线版本 | v0.1（提交 `5a86b5c`） |
 | 更新日期 | 2026-08-20 |
+
+版本命名约定：本文的产品版本始终为 `v0.2`，Python 包版本为
+`0.2.x`，Checkpoint 格式版本为整数 `2`；三者不得简称为同一个“v2”。
 
 ## 2. 背景
 
@@ -40,12 +43,15 @@ v0.2 聚焦解决以上问题，不改变 v0.1 的基础模型目标，也不以
 - 相同语料、数据配置和 Tokenizer 的第二次准备命中同一缓存。
 - 修改任意语料内容、切分配置、EOS 策略或 Tokenizer 后产生不同数据指纹。
 - 缓存文件大小与 manifest 中的 dtype 和 Token 数严格一致。
+- 缓存二进制内容校验和与 manifest 一致，等长内容损坏也会触发重建。
 - 训练 batch 直接来源于只读 `numpy.memmap`，且 `x/y` 偏移关系不变。
 - 严格恢复遇到数据或优化配置不一致时，在加载模型前给出清晰错误。
-- CPU 确定性测试中，连续训练和断点恢复后的模型参数、优化器状态、step、Token 数和 batch RNG 状态完全一致。
+- CPU 确定性测试中，连续训练和断点恢复后的模型参数、优化器状态、step、Token 数、全局 RNG 和 batch RNG 状态完全一致。
+- 只有数据、配置、必需状态和运行环境均通过校验时，日志才可记录 `exact_resume: true`。
 - TinyGPT prefill 与逐 Token decode 均可返回 KV Cache。
 - 未达到上下文上限时，KV Cache 生成处理的模型输入 Token 数少于非缓存生成。
 - 超过上下文上限时，生成器能够安全重建滑动窗口缓存，输出与非缓存 greedy 生成一致。
+- 固定采样参数和随机种子时，缓存与非缓存采样序列一致。
 - v0.1 全部测试继续通过，并新增 v0.2 自动化测试。
 
 ## 4. 非目标
@@ -59,6 +65,7 @@ v0.2 不包含：
 - 跨设备、跨 PyTorch 版本的位级确定性承诺。
 - KV Cache 跨请求服务、批量动态调度或生产级推理服务器。
 - 不可信 Checkpoint 的安全反序列化格式迁移。
+- 跨主机共享文件系统上的分布式缓存构建协调；v0.2 只保证同一主机上的并发构建安全。
 
 ## 5. 用户流程
 
@@ -97,7 +104,13 @@ python -m tinyllm.prepare_data --config configs/tiny-gpt-smoke.yaml
 python -m tinyllm.train ... --resume ... --allow-non-exact-resume
 ```
 
-该选项只允许恢复签名变化，仍不得绕过模型、Tokenizer 和数据指纹校验。
+该选项允许恢复签名变化或缺少新增的精确恢复状态，仍不得绕过模型、
+Tokenizer 和数据指纹校验。
+
+v0.1 Checkpoint 没有数据指纹，因此属于单独的遗留恢复路径。用户必须显式
+传入 `--allow-legacy-resume`；系统仍校验模型和 Tokenizer，并记录
+`exact_resume: false`、`data_identity_verified: false`。遗留恢复不得复用
+`--allow-non-exact-resume` 静默绕过数据身份。
 
 ### 5.3 KV Cache 生成
 
@@ -122,10 +135,20 @@ TinyGPT 默认使用 KV Cache；用户可以通过 `--no-kv-cache` 运行参考�
 - 按配置顺序排列的训练文件内容 SHA-256 与字节数。
 - 显式验证文件内容 SHA-256 与字节数；没有显式验证文件时记录切分比例。
 - 文本编码、清洗策略和文档 EOS 策略。
+- 数据切分算法及其版本，包括多文档取整规则和单文档切分单位。
+- 数据处理流水线版本；任何会改变 Token 流的实现变更都必须升级该版本。
 - 完整 Tokenizer 状态指纹。
 - Token Cache 格式版本。
 
 文件路径可以记录在 manifest 中用于诊断，但不得作为内容指纹的必要组成部分；同内容文件移动位置后应产生相同身份。
+
+`add_eos_between_documents: true` 为兼容保留的配置名，其精确定义是“在每个
+非空文档编码结果末尾追加一个 EOS”，包括最后一个文档；为 `false` 时不得
+将多个文档直接拼接。指纹必须记录该规范化语义，而不只记录字段名。
+
+构建期间必须保证身份与实际编码内容来自同一数据快照。编码完成后应重新
+校验源文件内容身份；如果文件在两次校验间发生变化，必须中止并提示重试，
+不得把新内容提交到旧指纹目录。
 
 #### V02-CACHE-001 缓存布局
 
@@ -133,6 +156,7 @@ TinyGPT 默认使用 KV Cache；用户可以通过 `--no-kv-cache` 运行参考�
 
 ```text
 artifacts/token-cache/<data-fingerprint>/
+├── .build.lock
 ├── manifest.json
 ├── train.bin
 └── validation.bin
@@ -146,7 +170,7 @@ manifest 至少包含：
 - 影响缓存的 DataConfig。
 - 存储 dtype。
 - 训练/验证文档数和 Token 数。
-- 二进制文件名和预期字节数。
+- 二进制文件名、预期字节数和 SHA-256。
 
 #### V02-CACHE-002 紧凑 dtype 与 mmap
 
@@ -155,13 +179,18 @@ manifest 至少包含：
 - 更大词表使用 little-endian unsigned 64-bit。
 - 加载后必须使用只读 `numpy.memmap`。
 - 构造 batch 时只转换当前索引窗口为 `torch.long`。
+- 写入前必须拒绝负数或大于等于 `vocab_size` 的 Token ID。
+- 加载时 dtype 必须等于当前词表可用的最紧凑 dtype，且 Token ID 必须仍在词表范围内。
 
 #### V02-CACHE-003 完整性与原子写入
 
 - 写入 `.bin` 和 manifest 时必须先写同目录临时文件，再原子替换目标。
 - manifest 必须最后写入，使其成为缓存完整提交标志。
-- 加载时必须校验格式、指纹、dtype、Token 数和实际文件字节数。
+- 加载时必须校验格式、指纹、规范文件名、dtype、Token 数、实际文件字节数、
+  文件 SHA-256 和 Token ID 范围。
 - 缓存不完整或损坏时必须重新构建，不得静默使用部分数据。
+- 同一主机上同一数据指纹的重建必须使用单写者锁；等待者获得锁后必须再次
+  检查缓存，避免重复构建。锁只协调构建，不改变内容指纹。
 
 #### V02-CACHE-004 配置和 CLI
 
@@ -186,6 +215,8 @@ Checkpoint v2 必须新增：
 - `data_fingerprint`。
 - `resume_signature`。
 - Token batch sampler RNG 状态。
+- `resume_environment`，至少包含解析后的设备类型、参数 dtype、PyTorch 版本和
+  影响确定性的运行时开关。
 
 恢复签名必须覆盖会改变后续优化轨迹的配置：
 
@@ -211,7 +242,13 @@ Checkpoint v2 必须新增：
 4. 数据指纹。
 5. 恢复签名。
 
-任一校验失败时不得加载模型或优化器状态，并应指出不一致类型。
+精确恢复还必须校验 `resume_environment` 和 Token batch sampler RNG 状态。
+缺少、损坏或不匹配时不得记录精确恢复；用户只有显式启用
+`--allow-non-exact-resume` 才能继续。任一必需校验失败时不得调用
+`model.load_state_dict` 或 `optimizer.load_state_dict`，并应指出不一致类型。
+
+v0.2 的位级等价自动化承诺仅覆盖相同 PyTorch 版本、相同运行时设置下的
+CPU FP32。其他设备可以保存和继续训练，但不得引用 CPU 等价性测试作为证明。
 
 #### V02-RES-003 精确等价性
 
@@ -227,14 +264,21 @@ Run A 和 Run B 最终必须满足：
 - 每个模型参数 `torch.equal`。
 - 优化器状态递归相等。
 - step 与 tokens_seen 相等。
+- Python 与 PyTorch CPU 全局 RNG 状态相等。
 - batch sampler RNG 状态相等。
+
+Run B 的 K 步 Checkpoint 必须在计划终点仍为 N 的配置下产生；测试用提前停止
+只模拟中断，不得把 `max_steps` 从 K 改成 N 后仍宣称精确恢复。测试必须使用
+独立进程，或提供等价证据证明没有继承未持久化的进程全局状态。
 
 #### V02-RES-004 非精确继续训练
 
-- `--allow-non-exact-resume` 只跳过恢复签名一致性要求。
+- `--allow-non-exact-resume` 只允许恢复签名不一致或精确恢复新增状态/环境无法证明。
 - 模型、Tokenizer 和数据指纹仍必须一致。
 - 日志必须记录 `exact_resume: false`。
-- v0.1 Checkpoint 可评估、可生成，但因缺少数据指纹和恢复签名，只能通过非精确模式继续训练。
+- 当新 `max_steps` 小于 Checkpoint 当前 step 时必须拒绝继续，而不是产生空训练运行。
+- v0.1 Checkpoint 可评估、可生成；继续训练必须使用
+  `--allow-legacy-resume`，并明确记录数据身份未经验证。
 
 ### 6.3 KV Cache
 
@@ -273,18 +317,32 @@ Bigram API 不需要伪造 KV Cache。
 - 上下文未满时，每次 decode 只向模型传入一个新 Token。
 - 上下文已满时，必须用最后 `context_length` 个 Token 重新 prefill，使 learned absolute positions 与非缓存滑动窗口语义一致。
 - EOS、采样和随机种子行为不得因 Cache 改变。
-- 不支持 Cache 的模型自动回退到参考路径。
+- KV Cache 仅承诺 `model.eval()` 推理模式下的行为，不承诺训练模式复用。
+- 模型通过显式 capability 声明是否支持 Cache，不得依赖具体类名判断；不支持
+  Cache 的模型自动回退到参考路径。
 
 #### V02-KV-004 可观测性与开关
 
 GenerationResult 新增：
 
+- `kv_cache_requested`。
 - `used_kv_cache`。
 - `model_forward_calls`。
 - `model_input_tokens`。
 - `cache_rebuilds`。
+- `kv_cache_fallback_reason`。
+
+`used_kv_cache` 只有在至少执行过一次 `use_cache=True` 的模型调用后才为 true；
+仅请求缓存、生成零个 Token 或自动回退均不得记为已使用。未回退时
+`kv_cache_fallback_reason` 为 null。
 
 CLI 新增 `--no-kv-cache`。缓存与非缓存路径必须能用相同 Checkpoint 直接对比。
+
+CPU FP32、`model.eval()` 下的 prefill logits 使用 `atol=rtol=1e-6`，逐 Token
+decode logits 使用 `atol=rtol=1e-5`。工作量下降验收使用不会提前 EOS、至少生成
+两个 Token 且不触发窗口重建的场景；若 prompt 长度为 P、生成数为 G，则缓存
+路径输入 Token 数应为 `P + G - 1`，参考路径为
+`sum(P + i for i in range(G))`。
 
 ## 7. 兼容性需求
 
@@ -311,6 +369,13 @@ CLI 新增 `--no-kv-cache`。缓存与非缓存路径必须能用相同 Checkpoi
 | V02-TST-010 | KV 生成 | cached/uncached greedy Token 相同，且缓存处理 Token 更少 |
 | V02-TST-011 | Cache 重建 | 超过上下文后输出仍一致并记录 rebuild |
 | V02-TST-012 | 向后兼容 | 普通 forward、Bigram 和 v0.1 Checkpoint 推理继续工作 |
+| V02-TST-013 | 等长损坏检测 | 翻转 `.bin` 字节且不改变长度时校验和失败并重建 |
+| V02-TST-014 | 构建快照稳定性 | 构建中源文件变化时中止，不提交错误指纹 |
+| V02-TST-015 | 并发缓存构建 | 同指纹并发准备只提交一个完整、可加载缓存 |
+| V02-TST-016 | 精确恢复状态校验 | 环境或 batch RNG 缺失、损坏、不匹配时不得标记精确恢复 |
+| V02-TST-017 | 遗留恢复显式授权 | v0.1 训练仅接受 legacy 开关并记录数据身份未经验证 |
+| V02-TST-018 | KV 采样一致性 | 固定 seed 的 top-k/top-p 序列与参考路径一致 |
+| V02-TST-019 | KV 使用语义 | 零生成和不支持模型不会误报 `used_kv_cache` |
 
 ## 9. 建议代码结构
 
@@ -348,6 +413,9 @@ src/tinyllm/
 
 - 更新 README、示例配置、版本号和验证记录。
 - 运行完整测试、覆盖率、真实 CLI 和缓存性能对照。
+- CI 至少执行 `pytest`、`ruff check`、`ruff format --check` 和包构建；总体语句
+  覆盖率不得低于 85%，`data_cache.py`、`checkpoint.py`、`gpt.py` 新增逻辑
+  的语句覆盖率不得低于 90%。
 - 提交 v0.2 实现。
 
 ## 11. 完成定义

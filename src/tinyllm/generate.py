@@ -15,7 +15,7 @@ from tinyllm.checkpoint import (
 )
 from tinyllm.config import ExperimentConfig
 from tinyllm.model import build_model
-from tinyllm.model.gpt import PastKeyValues, TinyGPT
+from tinyllm.model.gpt import PastKeyValues
 from tinyllm.runtime import select_device, set_seed
 from tinyllm.tokenizer import Tokenizer, tokenizer_from_dict
 
@@ -28,10 +28,12 @@ class GenerationResult:
     new_text: str
     token_ids: list[int]
     new_token_ids: list[int]
+    kv_cache_requested: bool
     used_kv_cache: bool
     model_forward_calls: int
     model_input_tokens: int
     cache_rebuilds: int
+    kv_cache_fallback_reason: str | None
 
 
 def filter_logits(
@@ -126,17 +128,25 @@ def generate_tokens(
 
     was_training = model.training
     model.eval()
-    cache_enabled = use_kv_cache and isinstance(model, TinyGPT)
+    cache_supported = bool(getattr(model, "supports_kv_cache", False))
+    cache_enabled = use_kv_cache and cache_supported and max_new_tokens > 0
+    kv_cache_fallback_reason = (
+        "model_does_not_support_kv_cache"
+        if use_kv_cache and max_new_tokens > 0 and not cache_supported
+        else None
+    )
+    used_kv_cache = False
     model_forward_calls = 0
     model_input_tokens = 0
     cache_rebuilds = 0
     try:
         next_logits: torch.Tensor | None = None
         past_key_values: PastKeyValues | None = None
-        if cache_enabled and max_new_tokens:
+        if cache_enabled:
             prefill_ids = token_ids[-context_length:]
             model_input = torch.tensor([prefill_ids], dtype=torch.long, device=device)
             prefill_logits, past_key_values = model(model_input, use_cache=True)
+            used_kv_cache = True
             next_logits = prefill_logits[:, -1, :]
             model_forward_calls += 1
             model_input_tokens += len(prefill_ids)
@@ -198,10 +208,12 @@ def generate_tokens(
         new_text=tokenizer.decode(new_token_ids, errors="replace"),
         token_ids=token_ids,
         new_token_ids=new_token_ids,
-        used_kv_cache=cache_enabled,
+        kv_cache_requested=use_kv_cache,
+        used_kv_cache=used_kv_cache,
         model_forward_calls=model_forward_calls,
         model_input_tokens=model_input_tokens,
         cache_rebuilds=cache_rebuilds,
+        kv_cache_fallback_reason=kv_cache_fallback_reason,
     )
 
 

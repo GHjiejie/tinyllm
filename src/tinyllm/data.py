@@ -222,6 +222,11 @@ def build_batchers(
             tokenizer,
             add_eos_between_documents=data_config.add_eos_between_documents,
         )
+        verified_identity = build_data_identity(data_config, tokenizer)
+        if verified_identity.fingerprint != identity.fingerprint:
+            raise RuntimeError(
+                "Corpus files changed while data was being encoded; retry"
+            )
         train_documents = len(training_documents)
         validation_documents = len(validation_documents_raw)
     train_batcher = TokenBatcher(train_tokens, context_length, seed=seed)

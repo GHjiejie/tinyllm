@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +88,33 @@ def _assert_nested_equal(left: Any, right: Any) -> None:
         assert left == right
 
 
+def _run_training_cli(config: Path, *arguments: str) -> Path:
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tinyllm.train",
+            "--config",
+            str(config),
+            *arguments,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    payload = yaml.safe_load(config.read_text(encoding="utf-8"))
+    return Path(payload["training"]["checkpoint_dir"]) / "latest.pt"
+
+
+def _last_run_start(config: Path) -> dict[str, Any]:
+    config_payload = yaml.safe_load(config.read_text(encoding="utf-8"))
+    log_path = Path(config_payload["training"]["log_path"])
+    events = [
+        json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()
+    ]
+    return [event for event in events if event["event"] == "run_start"][-1]
+
+
 def test_interrupted_training_exactly_matches_continuous_training(
     tmp_path: Path,
 ) -> None:
@@ -92,9 +122,9 @@ def test_interrupted_training_exactly_matches_continuous_training(
     split_config = _write_resume_config(tmp_path, run_name="split")
     train_tokenizer(full_config)
 
-    full_path = train_experiment(full_config)
-    interrupted_path = train_experiment(split_config, stop_after_step=3)
-    resumed_path = train_experiment(split_config, resume=interrupted_path)
+    full_path = _run_training_cli(full_config)
+    interrupted_path = _run_training_cli(split_config, "--stop-after-step", "3")
+    resumed_path = _run_training_cli(split_config, "--resume", str(interrupted_path))
 
     full = load_checkpoint(full_path)
     resumed = load_checkpoint(resumed_path)
@@ -104,9 +134,11 @@ def test_interrupted_training_exactly_matches_continuous_training(
     assert full["resume_signature"] == resumed["resume_signature"]
     _assert_nested_equal(full["model_state"], resumed["model_state"])
     _assert_nested_equal(full["optimizer_state"], resumed["optimizer_state"])
+    _assert_nested_equal(full["python_random_state"], resumed["python_random_state"])
+    _assert_nested_equal(full["torch_random_state"], resumed["torch_random_state"])
     _assert_nested_equal(
-        full["extra_state"]["train_batcher_rng_state"],
-        resumed["extra_state"]["train_batcher_rng_state"],
+        full["train_batcher_rng_state"],
+        resumed["train_batcher_rng_state"],
     )
 
 
@@ -131,6 +163,9 @@ def test_strict_resume_rejects_config_and_data_drift(tmp_path: Path) -> None:
         allow_non_exact_resume=True,
         stop_after_step=3,
     )
+    non_exact_start = _last_run_start(changed_config)
+    assert non_exact_start["exact_resume"] is False
+    assert non_exact_start["data_identity_verified"] is True
 
     corpus = tmp_path / "corpus.txt"
     corpus.write_text(corpus.read_text(encoding="utf-8") + "a", encoding="utf-8")
@@ -142,7 +177,7 @@ def test_strict_resume_rejects_config_and_data_drift(tmp_path: Path) -> None:
         )
 
 
-def test_legacy_checkpoint_requires_explicit_non_exact_resume(tmp_path: Path) -> None:
+def test_legacy_checkpoint_requires_explicit_legacy_resume(tmp_path: Path) -> None:
     config = _write_resume_config(tmp_path, run_name="legacy")
     train_tokenizer(config)
     checkpoint_path = train_experiment(config, stop_after_step=2)
@@ -155,13 +190,105 @@ def test_legacy_checkpoint_requires_explicit_non_exact_resume(tmp_path: Path) ->
     legacy_path = tmp_path / "legacy-v0.1.pt"
     torch.save(checkpoint, legacy_path)
 
-    with pytest.raises(ValueError, match="Legacy checkpoint cannot be exactly resumed"):
+    with pytest.raises(ValueError, match="allow-legacy-resume"):
         train_experiment(config, resume=legacy_path, stop_after_step=3)
+
+    with pytest.raises(ValueError, match="allow-legacy-resume"):
+        train_experiment(
+            config,
+            resume=legacy_path,
+            allow_non_exact_resume=True,
+            stop_after_step=3,
+        )
 
     resumed_path = train_experiment(
         config,
         resume=legacy_path,
-        allow_non_exact_resume=True,
+        allow_legacy_resume=True,
         stop_after_step=3,
     )
     assert load_checkpoint(resumed_path)["step"] == 3
+    run_start = _last_run_start(config)
+    assert run_start["exact_resume"] is False
+    assert run_start["data_identity_verified"] is False
+
+
+def test_exact_resume_rejects_environment_mismatch(tmp_path: Path) -> None:
+    config = _write_resume_config(tmp_path, run_name="environment-mismatch")
+    train_tokenizer(config)
+    checkpoint_path = train_experiment(config, stop_after_step=2)
+    checkpoint = load_checkpoint(checkpoint_path)
+    checkpoint["resume_environment"]["resolved_device_type"] = "different-device"
+    damaged_path = tmp_path / "environment-mismatch.pt"
+    torch.save(checkpoint, damaged_path)
+
+    with pytest.raises(ValueError, match="resolved_device_type"):
+        train_experiment(config, resume=damaged_path, stop_after_step=3)
+    train_experiment(
+        config,
+        resume=damaged_path,
+        allow_non_exact_resume=True,
+        stop_after_step=3,
+    )
+    assert _last_run_start(config)["exact_resume"] is False
+
+
+def test_exact_resume_rejects_corrupt_batch_rng(tmp_path: Path) -> None:
+    config = _write_resume_config(tmp_path, run_name="corrupt-rng")
+    train_tokenizer(config)
+    checkpoint_path = train_experiment(config, stop_after_step=2)
+    checkpoint = load_checkpoint(checkpoint_path)
+    checkpoint["train_batcher_rng_state"] = torch.tensor([1], dtype=torch.uint8)
+    damaged_path = tmp_path / "corrupt-rng.pt"
+    torch.save(checkpoint, damaged_path)
+
+    with pytest.raises(ValueError, match="RNG state"):
+        train_experiment(config, resume=damaged_path, stop_after_step=3)
+    train_experiment(
+        config,
+        resume=damaged_path,
+        allow_non_exact_resume=True,
+        stop_after_step=3,
+    )
+    assert _last_run_start(config)["exact_resume"] is False
+
+
+@pytest.mark.parametrize(
+    "missing_field", ["resume_environment", "train_batcher_rng_state"]
+)
+def test_exact_resume_requires_environment_and_batch_rng(
+    tmp_path: Path, missing_field: str
+) -> None:
+    config = _write_resume_config(tmp_path, run_name=f"missing-{missing_field}")
+    train_tokenizer(config)
+    checkpoint_path = train_experiment(config, stop_after_step=2)
+    checkpoint = load_checkpoint(checkpoint_path)
+    checkpoint.pop(missing_field)
+    damaged_path = tmp_path / f"{missing_field}.pt"
+    torch.save(checkpoint, damaged_path)
+
+    with pytest.raises(ValueError, match="environment|RNG state"):
+        train_experiment(config, resume=damaged_path, stop_after_step=3)
+
+    continued = train_experiment(
+        config,
+        resume=damaged_path,
+        allow_non_exact_resume=True,
+        stop_after_step=3,
+    )
+    assert load_checkpoint(continued)["step"] == 3
+    assert _last_run_start(config)["exact_resume"] is False
+
+
+def test_resume_rejects_target_before_checkpoint_step(tmp_path: Path) -> None:
+    config = _write_resume_config(tmp_path, run_name="lower-target")
+    train_tokenizer(config)
+    checkpoint_path = train_experiment(config, stop_after_step=3)
+    payload = yaml.safe_load(config.read_text(encoding="utf-8"))
+    payload["training"]["max_steps"] = 2
+    config.write_text(
+        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="exceeds"):
+        train_experiment(config, resume=checkpoint_path, allow_non_exact_resume=True)

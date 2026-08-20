@@ -9,6 +9,8 @@ from torch import nn
 class BigramLanguageModel(nn.Module):
     """Predict the next token using only the current token ID."""
 
+    supports_kv_cache = False
+
     def __init__(self, vocab_size: int) -> None:
         super().__init__()
         if vocab_size <= 0:

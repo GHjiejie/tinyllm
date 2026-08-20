@@ -15,7 +15,7 @@ The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), and the v0.2
 - Bigram baseline and pre-norm TinyGPT.
 - Explicit Q/K/V projection, causal mask, multi-head attention, and GELU MLP.
 - AdamW, optional warmup/cosine decay, gradient clipping, JSONL metrics, and validation.
-- Checkpoint v2 with model, optimizer, tokenizer, data identity, optimization signature, and RNG state.
+- Checkpoint v2 with model, optimizer, tokenizer, data identity, optimization signature, runtime identity, and RNG state.
 - Strict CPU resume tests proving interrupted and continuous training are bitwise identical.
 - TinyGPT KV Cache prefill, incremental decode, and sliding-window rebuild.
 - Greedy, temperature, top-k, and top-p generation.
@@ -65,7 +65,7 @@ uv run python -m tinyllm.generate \
   --top-p 0.95
 ```
 
-TinyGPT generation uses KV Cache by default. Add `--no-kv-cache` to run the full-prefix reference path against the same checkpoint. Bigram automatically uses its original reference path.
+TinyGPT declares KV Cache capability and uses it by default. Add `--no-kv-cache` to run the full-prefix reference path against the same checkpoint. Bigram automatically uses its original reference path. Generation results distinguish whether caching was requested, actually used, or rejected by a model capability fallback.
 
 Train and inspect Byte-level BPE independently:
 
@@ -77,7 +77,7 @@ uv run python -m tinyllm.tokenizer.train --config configs/byte-bpe.yaml
 
 ## Resume an interrupted run
 
-Checkpoint v2 binds the model to its tokenizer, source-data fingerprint, optimization settings, and private batch-sampler RNG state. With an unchanged config, resume is strict and exact by default:
+Checkpoint v2 binds the model to its tokenizer, source-data fingerprint, optimization settings, resolved runtime environment, and private batch-sampler RNG state. With an unchanged config and matching runtime, resume is strict and exact by default:
 
 ```bash
 uv run python -m tinyllm.train \
@@ -94,7 +94,16 @@ uv run python -m tinyllm.train \
   --allow-non-exact-resume
 ```
 
-This flag does not bypass model, tokenizer, or data-fingerprint checks. v0.1 checkpoints remain usable for evaluation and generation; training from them also requires this explicit non-exact mode.
+This flag does not bypass model, tokenizer, or data-fingerprint checks. A v0.1 checkpoint has no data fingerprint and therefore uses a separate, visibly weaker legacy path:
+
+```bash
+uv run python -m tinyllm.train \
+  --config configs/tiny-gpt-smoke.yaml \
+  --resume checkpoints/v0.1/latest.pt \
+  --allow-legacy-resume
+```
+
+Legacy continuation records `exact_resume=false` and `data_identity_verified=false`. v0.1 checkpoints remain usable for evaluation and generation without this training-only flag.
 
 ## Configuration
 
@@ -108,7 +117,7 @@ data:
   cache_dir: artifacts/token-cache
 ```
 
-The cache key covers corpus contents, splitting, encoding/cleaning/EOS policy, and complete tokenizer state. The first preparation writes compact little-endian token files plus a manifest; later runs validate and memory-map the same files. Set `cache_enabled: false` to use the in-memory path while retaining data fingerprinting for resume validation.
+The cache key covers corpus contents, the versioned split algorithm, encoding/cleaning/EOS policy, data-pipeline version, and complete tokenizer state. The first preparation writes compact little-endian token files plus SHA-256 metadata; later runs validate checksums, compact dtype, and token ranges before using read-only memory maps. Builders for one fingerprint are serialized on the local host, and corpus identity is checked again after encoding to prevent a changed source from being committed under a stale key. Set `cache_enabled: false` to use the in-memory path while retaining the same snapshot-identity check for resume validation.
 
 The bundled configs serve different purposes:
 
@@ -128,6 +137,13 @@ Run the complete CPU test suite:
 
 ```bash
 uv run pytest
+```
+
+Run the release coverage gates:
+
+```bash
+uv run pytest --cov=tinyllm --cov-report=json:coverage.json --cov-fail-under=85
+uv run python scripts/check_coverage.py coverage.json
 ```
 
 The tests cover tokenizer round trips, dataset shifting, deterministic mmap batches, cache invalidation and corruption recovery, logits shape, causal invariance, one-batch overfitting, checkpoint compatibility, exact resume, KV Cache parity and rebuilds, sampling constraints, and exact parameter counting.

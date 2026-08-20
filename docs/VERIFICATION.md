@@ -11,8 +11,8 @@ Verified on 2026-08-20 with Python 3.13.11 and PyTorch 2.13.0:
 | Dependency lock | `uv lock --check` passed |
 | Formatting | `ruff format --check .` passed |
 | Lint | `ruff check .` passed |
-| Unit/integration tests | 45 passed |
-| Statement coverage | 86% overall; data cache 91%; TinyGPT 92%; Byte-BPE 91% |
+| Unit/integration tests | 59 passed |
+| Statement coverage | 87% overall; data cache 91%; checkpoint 95%; TinyGPT 92%; Byte-BPE 91% |
 | Package build | v0.2.0 source distribution and wheel built successfully |
 | Console entry points | Tokenizer, prepare-data, train, evaluate, and generate help commands passed |
 | Diff integrity | `git diff --check` passed |
@@ -21,19 +21,19 @@ Verified on 2026-08-20 with Python 3.13.11 and PyTorch 2.13.0:
 
 | Requirement | Implementation evidence | Verification evidence |
 | --- | --- | --- |
-| V02-DAT-001 | Canonical source, split-policy, EOS-policy, and tokenizer hashing in `data_cache.py` | Content, path-independence, and tokenizer-invalidation tests |
+| V02-DAT-001 | Canonical source, versioned split/pipeline/EOS policy, tokenizer hashing, and post-encode source recheck in `data_cache.py` | Content, path-independence, tokenizer-invalidation, and source-mutation tests |
 | V02-CACHE-001 | Fingerprint directory and manifest schema in `data_cache.py` | Cache-build and manifest test; real CLI smoke run |
 | V02-CACHE-002 | Compact little-endian dtype selection, read-only memmap, sampled-window conversion | Dtype-boundary and mmap-batch tests |
-| V02-CACHE-003 | Same-directory temporary files, atomic replace, manifest-last commit, load validation | Corrupted-binary rebuild test |
+| V02-CACHE-003 | Same-directory temporary files, atomic replace, manifest-last commit, SHA-256/range validation, and per-fingerprint build lock | Truncated and equal-size corruption, invalid-ID, snapshot-mutation, and concurrent-builder tests |
 | V02-CACHE-004 | `DataConfig` cache fields and `tinyllm-prepare-data` entry point | Config compatibility tests and two-pass CLI smoke run |
-| V02-RES-001 | Checkpoint format v2, `data_fingerprint`, `resume_signature`, batch RNG state | Checkpoint round-trip and exact-resume tests |
-| V02-RES-002 | Ordered pre-load validation in `train_experiment` | Config-drift and data-drift rejection test |
-| V02-RES-003 | Full RNG restoration plus controlled `stop_after_step` interruption | Continuous/interrupted recursive `torch.equal` test |
-| V02-RES-004 | `--allow-non-exact-resume` with data identity retained | Signature override, data rejection, and legacy-resume tests |
+| V02-RES-001 | Checkpoint format v2, `data_fingerprint`, `resume_signature`, `resume_environment`, and required batch RNG state | Checkpoint round-trip, environment mismatch, missing/corrupt RNG, and exact-resume tests |
+| V02-RES-002 | Ordered pre-state-load validation in `train_experiment` | Config, data, environment, and RNG rejection tests |
+| V02-RES-003 | Full RNG restoration plus controlled `stop_after_step` interruption | Independent-process continuous/interrupted recursive `torch.equal` test |
+| V02-RES-004 | Separate `--allow-non-exact-resume` and `--allow-legacy-resume` paths | Signature override, data rejection, target-step rejection, and explicit legacy authorization/logging tests |
 | V02-KV-001 | Past K/V validation, concatenation, and offset causal mask in `attention.py` | Prefill, decode, shape, and invalid-cache tests |
 | V02-KV-002 | Layer-wise `PastKeyValues` and absolute position offsets in `gpt.py` | Ordinary-forward and cached-forward parity tests |
-| V02-KV-003 | Prefill, single-token decode, and full-window rebuild in `generate.py` | Greedy parity, work reduction, and rebuild tests |
-| V02-KV-004 | Generation statistics and `--no-kv-cache` | Cached/reference integration test and real work comparison |
+| V02-KV-003 | Capability-driven prefill, single-token decode, and full-window rebuild in `generate.py` | Greedy and seeded top-k/top-p parity, work reduction, and rebuild tests |
+| V02-KV-004 | Requested/used/fallback generation statistics and `--no-kv-cache` | Cached/reference integration, zero-token semantics, fallback, and real work comparison |
 
 ## v0.2 acceptance-test traceability
 
@@ -51,10 +51,17 @@ Verified on 2026-08-20 with Python 3.13.11 and PyTorch 2.13.0:
 | V02-TST-010 KV generation | `test_cached_generation_matches_reference_and_processes_fewer_tokens` |
 | V02-TST-011 Cache rebuild | `test_cached_generation_rebuilds_full_sliding_window` |
 | V02-TST-012 Backward compatibility | Ordinary model tests, Bigram fallback test, v0.1 evaluation/generation integration, and legacy-resume test |
+| V02-TST-013 Equal-size corruption detection | `test_cache_rebuilds_same_size_binary_corruption` |
+| V02-TST-014 Build snapshot stability | `test_cache_aborts_if_source_changes_during_build` |
+| V02-TST-015 Concurrent cache build | `test_concurrent_cache_builders_commit_once` |
+| V02-TST-016 Exact-resume state validation | `test_exact_resume_requires_environment_and_batch_rng`, `test_exact_resume_rejects_environment_mismatch`, `test_exact_resume_rejects_corrupt_batch_rng` |
+| V02-TST-017 Explicit legacy authorization | `test_legacy_checkpoint_requires_explicit_legacy_resume` |
+| V02-TST-018 KV sampling parity | `test_cached_sampling_matches_reference_for_fixed_seed` |
+| V02-TST-019 KV usage semantics | `test_zero_token_generation_does_not_claim_cache_usage`, `test_bigram_generation_automatically_uses_reference_path` |
 
 ## v0.2 real command-line smoke runs
 
-The public data-preparation command was run twice against `configs/char.yaml`. The first run created the cache and returned `cache_hit=false`; the second returned `cache_hit=true` for the same fingerprint `6aa3e202...d785140`. Both reported little-endian `uint16`, 1,244 training tokens, and 140 validation tokens.
+The public data-preparation command was rerun twice against `configs/char.yaml` after the pipeline-identity and checksum upgrade. A forced preparation returned `cache_hit=false`; the next returned `cache_hit=true` for the same fingerprint `68fbc573...15d9ff8d`. Both reported little-endian `uint16`, 1,244 training tokens, 140 validation tokens, and manifest SHA-256 values for both binary splits.
 
 KV Cache was then exercised with the pre-v0.2 `checkpoints/tiny-gpt-smoke/latest.pt`, proving both weight-format compatibility and inference equivalence. For a two-token prompt and 24 greedy output tokens, cached and reference paths returned identical token IDs:
 

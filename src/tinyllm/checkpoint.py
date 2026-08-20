@@ -16,7 +16,19 @@ from torch import nn
 from tinyllm.tokenizer.base import Tokenizer
 
 CHECKPOINT_FORMAT_VERSION = 2
+CHECKPOINT_SCHEMA_REVISION = 2
 SUPPORTED_CHECKPOINT_FORMATS = {1, 2}
+RESUME_ENVIRONMENT_FIELDS = frozenset(
+    {
+        "resolved_device_type",
+        "parameter_dtype",
+        "torch_version",
+        "deterministic_algorithms",
+        "float32_matmul_precision",
+        "cudnn_benchmark",
+        "cudnn_deterministic",
+    }
+)
 
 
 def tokenizer_fingerprint(tokenizer: Tokenizer) -> str:
@@ -55,6 +67,41 @@ def resume_signature(config: dict[str, Any]) -> str:
     return hashlib.sha256(serialized).hexdigest()
 
 
+def resume_environment(
+    device: torch.device, parameter_dtype: torch.dtype
+) -> dict[str, Any]:
+    """Describe runtime settings required to substantiate an exact resume."""
+
+    return {
+        "resolved_device_type": device.type,
+        "parameter_dtype": str(parameter_dtype),
+        "torch_version": str(torch.__version__),
+        "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+        "float32_matmul_precision": torch.get_float32_matmul_precision(),
+        "cudnn_benchmark": bool(torch.backends.cudnn.benchmark),
+        "cudnn_deterministic": bool(torch.backends.cudnn.deterministic),
+    }
+
+
+def _validated_rng_state(state: object) -> torch.Tensor:
+    if (
+        not isinstance(state, torch.Tensor)
+        or state.dtype != torch.uint8
+        or state.ndim != 1
+    ):
+        raise ValueError(
+            "Checkpoint train batch sampler RNG state is missing or invalid"
+        )
+    try:
+        probe = torch.Generator(device="cpu")
+        probe.set_state(state.cpu())
+    except RuntimeError as exc:
+        raise ValueError(
+            "Checkpoint train batch sampler RNG state is missing or invalid"
+        ) from exc
+    return state.cpu()
+
+
 def git_revision() -> str | None:
     """Return the checked-out Git commit when available."""
 
@@ -91,6 +138,8 @@ def save_checkpoint(
     tokenizer_path: str | Path | None,
     data_fingerprint: str,
     resume_signature_value: str,
+    resume_environment_value: dict[str, Any],
+    train_batcher_rng_state: torch.Tensor,
     best_validation_loss: float | None,
     extra_state: dict[str, Any] | None = None,
 ) -> None:
@@ -98,8 +147,17 @@ def save_checkpoint(
 
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    missing_environment = sorted(
+        RESUME_ENVIRONMENT_FIELDS - set(resume_environment_value)
+    )
+    if missing_environment:
+        raise ValueError(
+            "Resume environment is missing fields: " + ", ".join(missing_environment)
+        )
+    validated_batcher_state = _validated_rng_state(train_batcher_rng_state)
     payload = {
         "format_version": CHECKPOINT_FORMAT_VERSION,
+        "schema_revision": CHECKPOINT_SCHEMA_REVISION,
         "model_state": model.state_dict(),
         "optimizer_state": optimizer.state_dict(),
         "step": int(step),
@@ -110,6 +168,8 @@ def save_checkpoint(
         "tokenizer_path": None if tokenizer_path is None else str(tokenizer_path),
         "data_fingerprint": data_fingerprint,
         "resume_signature": resume_signature_value,
+        "resume_environment": resume_environment_value,
+        "train_batcher_rng_state": validated_batcher_state,
         "best_validation_loss": best_validation_loss,
         "python_random_state": random.getstate(),
         "torch_random_state": torch.get_rng_state(),
@@ -216,3 +276,34 @@ def validate_resume_signature(checkpoint: dict[str, Any], signature: str) -> Non
         raise ValueError(
             "Checkpoint resume signature does not match current optimization config"
         )
+
+
+def validate_resume_environment(
+    checkpoint: dict[str, Any], environment: dict[str, Any]
+) -> None:
+    """Reject an exact-resume claim when runtime identity cannot be matched."""
+
+    expected = checkpoint.get("resume_environment")
+    if not isinstance(expected, dict):
+        raise ValueError("Checkpoint has no exact-resume environment")
+    differing = sorted(
+        key
+        for key in set(expected) | set(environment)
+        if expected.get(key) != environment.get(key)
+    )
+    if differing:
+        raise ValueError(
+            "Checkpoint resume environment does not match current runtime: "
+            + ", ".join(differing)
+        )
+
+
+def validate_train_batcher_rng_state(
+    checkpoint: dict[str, Any],
+) -> torch.Tensor:
+    """Return a usable private sampler RNG state or reject exact resume."""
+
+    state = checkpoint.get("train_batcher_rng_state")
+    if state is None:
+        state = checkpoint.get("extra_state", {}).get("train_batcher_rng_state")
+    return _validated_rng_state(state)

@@ -16,11 +16,14 @@ from torch import nn
 from tinyllm.checkpoint import (
     load_checkpoint,
     restore_random_state,
+    resume_environment,
     resume_signature,
     save_checkpoint,
     validate_checkpoint_data,
     validate_checkpoint_tokenizer,
+    validate_resume_environment,
     validate_resume_signature,
+    validate_train_batcher_rng_state,
 )
 from tinyllm.config import ExperimentConfig, TrainingConfig, load_experiment_config
 from tinyllm.data import TokenBatcher, build_batchers
@@ -125,6 +128,7 @@ def train_experiment(
     *,
     resume: str | Path | None = None,
     allow_non_exact_resume: bool = False,
+    allow_legacy_resume: bool = False,
     stop_after_step: int | None = None,
 ) -> Path:
     """Run the configured experiment and return the latest checkpoint path."""
@@ -145,10 +149,15 @@ def train_experiment(
     current_resume_signature = resume_signature(effective_config)
     model = build_model(model_config).to(device)
     optimizer = build_optimizer(model, config.training)
+    current_resume_environment = resume_environment(
+        device, next(model.parameters()).dtype
+    )
     start_step = 0
     tokens_seen = 0
     best_validation_loss: float | None = None
     exact_resume: bool | None = None
+    data_identity_verified: bool | None = None
+    resume_validation_errors: list[str] = []
 
     if resume is not None:
         checkpoint = load_checkpoint(resume, map_location="cpu")
@@ -158,31 +167,57 @@ def train_experiment(
             raise ValueError(
                 "Checkpoint model configuration does not match current configuration"
             )
+        checkpoint_step = int(checkpoint["step"])
+        if checkpoint_step > config.training.max_steps:
+            raise ValueError(
+                "Checkpoint step exceeds the configured training.max_steps"
+            )
         checkpoint_version = int(checkpoint["format_version"])
+        batcher_state: torch.Tensor | None = None
         if checkpoint_version >= 2:
             validate_checkpoint_data(checkpoint, data_fingerprint)
+            data_identity_verified = True
+            exact_validations = (
+                lambda: validate_resume_signature(checkpoint, current_resume_signature),
+                lambda: validate_resume_environment(
+                    checkpoint, current_resume_environment
+                ),
+            )
+            for validation in exact_validations:
+                try:
+                    validation()
+                except ValueError as exc:
+                    resume_validation_errors.append(str(exc))
             try:
-                validate_resume_signature(checkpoint, current_resume_signature)
-                exact_resume = True
-            except ValueError:
-                if not allow_non_exact_resume:
-                    raise
-                exact_resume = False
+                batcher_state = validate_train_batcher_rng_state(checkpoint)
+            except ValueError as exc:
+                resume_validation_errors.append(str(exc))
+            if resume_validation_errors and not allow_non_exact_resume:
+                raise ValueError("; ".join(resume_validation_errors))
+            exact_resume = not resume_validation_errors
         else:
-            if not allow_non_exact_resume:
+            if not allow_legacy_resume:
                 raise ValueError(
-                    "Legacy checkpoint cannot be exactly resumed; pass "
-                    "--allow-non-exact-resume to continue without data identity proof"
+                    "Legacy checkpoint has no data identity proof; pass "
+                    "--allow-legacy-resume to continue explicitly"
                 )
             exact_resume = False
+            data_identity_verified = False
+            resume_validation_errors.append(
+                "Legacy checkpoint has no data fingerprint or exact-resume signature"
+            )
+            legacy_state = checkpoint.get("extra_state", {}).get(
+                "train_batcher_rng_state"
+            )
+            if isinstance(legacy_state, torch.Tensor):
+                batcher_state = legacy_state.cpu()
         model.load_state_dict(checkpoint["model_state"], strict=True)
         optimizer.load_state_dict(checkpoint["optimizer_state"])
         _optimizer_to(optimizer, device)
-        start_step = int(checkpoint["step"])
+        start_step = checkpoint_step
         tokens_seen = int(checkpoint["tokens_seen"])
         best_validation_loss = checkpoint.get("best_validation_loss")
         restore_random_state(checkpoint)
-        batcher_state = checkpoint.get("extra_state", {}).get("train_batcher_rng_state")
         if batcher_state is not None:
             train_batcher.set_rng_state(batcher_state)
 
@@ -211,8 +246,9 @@ def train_experiment(
             tokenizer_path=Path(config.tokenizer.path),
             data_fingerprint=data_fingerprint,
             resume_signature_value=current_resume_signature,
+            resume_environment_value=current_resume_environment,
+            train_batcher_rng_state=train_batcher.rng_state(),
             best_validation_loss=best_validation_loss,
-            extra_state={"train_batcher_rng_state": train_batcher.rng_state()},
         )
 
     last_log_time = time.perf_counter()
@@ -226,6 +262,8 @@ def train_experiment(
             dtype=str(next(model.parameters()).dtype),
             start_step=start_step,
             exact_resume=exact_resume,
+            data_identity_verified=data_identity_verified,
+            resume_validation_errors=resume_validation_errors,
             parameters=report,
             **data_stats,
         )
@@ -322,7 +360,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--allow-non-exact-resume",
         action="store_true",
-        help="Allow changed trajectory config or a legacy checkpoint",
+        help="Allow changed trajectory config or incomplete v2 resume evidence",
+    )
+    parser.add_argument(
+        "--allow-legacy-resume",
+        action="store_true",
+        help="Allow a v0.1 checkpoint without data identity proof",
     )
     parser.add_argument(
         "--stop-after-step",
@@ -338,6 +381,7 @@ def main() -> None:
         args.config,
         resume=args.resume,
         allow_non_exact_resume=args.allow_non_exact_resume,
+        allow_legacy_resume=args.allow_legacy_resume,
         stop_after_step=args.stop_after_step,
     )
 

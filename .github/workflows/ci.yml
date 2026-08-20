@@ -29,5 +29,11 @@ jobs:
       - name: Lint
         run: uv run ruff check .
 
-      - name: Test
-        run: uv run pytest -q
+      - name: Test and collect coverage
+        run: uv run pytest --cov=tinyllm --cov-report=term-missing --cov-report=json:coverage.json --cov-fail-under=85
+
+      - name: Check module coverage
+        run: uv run python scripts/check_coverage.py coverage.json
+
+      - name: Build distributions
+        run: uv build
