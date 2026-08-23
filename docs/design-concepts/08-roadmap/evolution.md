@@ -2,125 +2,125 @@
 
 ## 文档定位
 
-本页是概念路线图，所有内容默认“尚未实现”，除非明确写为当前基线。它不扩张 v0.2 范围，而是说明未来功能的依赖顺序、需要保持的边界和先验验证。
+本页从当前已实现的 v0.3 基线解释未来能力的依赖顺序和选择原则。v0.4–v0.8 都是待评审提案，不代表当前源码已经支持；详细范围、验收和风险统一收录在[产品版本路线](../../PRODUCT_ROADMAP.md)及各版本 PRD。
+
+## 当前基线
+
+v0.3 已完成完整教学训练链路、内容寻址 Token Cache、严格恢复、KV Cache，以及 RMSNorm、RoPE、SwiGLU、GQA 和滚动 KV Cache。当前明确缺少的主要能力是：
+
+- 大有效 batch 和混合精度训练；
+- 大于内存的数据构建、分片和文档 packing；
+- 教学 Attention 之外的高性能执行后端；
+- assistant-only 监督和 Adapter；
+- 多请求 HTTP 推理与服务指标。
 
 ## 演进架构图
 
 ```mermaid
 flowchart LR
-    baseline[当前 v0.2 可复现基线] --> performance[单机性能基线]
-    baseline --> dataScale[可流式扩展的数据管线]
-    baseline --> modelVariants[模型结构实验]
-    performance --> mixedPrecision[混合精度与梯度累积]
-    performance --> compile[编译或融合算子对照]
-    dataScale --> distributed[分布式数据与训练]
-    modelVariants --> longContext[长上下文位置方案]
-    mixedPrecision --> serving[批处理推理服务]
-    compile --> serving
-    longContext --> serving
-    baseline --> finetuning[监督微调]
-    finetuning --> preference[偏好优化]
-    serving --> application[聊天或 API 应用]
-    finetuning --> application
-    baseline --> retrieval[RAG 检索增强]
-    retrieval --> application
+    V03[当前 v0.3<br/>可复现现代 TinyGPT] --> V04[v0.4<br/>训练效率]
+    V04 --> V05[v0.5<br/>可扩展数据]
+    V05 --> V06[v0.6<br/>高性能 Attention]
+    V06 --> V07[v0.7<br/>SFT / LoRA]
+    V07 --> V08[v0.8<br/>HTTP 推理服务]
+
+    V04 -. 性能口径 .-> V06
+    V05 -. loss mask .-> V07
+    V06 -. 批量 Attention / Cache .-> V08
+    V07 -. 模板 / Adapter .-> V08
+
+    V08 --> Future[后续候选<br/>量化 / 偏好优化 / RAG / 分布式]
 ```
 
 ## 选择原则
 
-1. 每次只引入一个主要复杂度来源，并保留参考路径。
-2. 先定义正确性与资源指标，再实现优化。
-3. 新格式必须版本化，旧 Checkpoint/Tokenizer 的兼容语义要显式。
-4. 教学实现继续存在；高性能实现作为可切换后端，而不是覆盖原理代码。
-5. 不把模型规模、生成观感或 benchmark 单点结果当作完整成功标准。
+1. 每个版本只引入一个主要复杂度来源，并保留参考路径。
+2. 先定义正确性、身份和资源指标，再实现优化。
+3. 新 manifest、artifact、报告和 API 必须有独立 schema version。
+4. 教学实现长期存在；高性能实现是可切换后端，不覆盖原理代码。
+5. 不把模型规模、自由生成观感或 benchmark 单点最快值当作成功标准。
+6. 旧 Checkpoint、Tokenizer 和 Cache 要有兼容、迁移或明确拒绝路径。
 
-## 建议阶段
+## 建议版本
 
-### M1：训练效率基础
+### v0.4：单机训练效率
 
-候选能力：梯度累积、自动混合精度、梯度缩放、可选 `torch.compile`、更准确的 step profiler。
+详细需求：[PRD-v0.4](../../PRD-v0.4.md)。
 
-前置验证：
+主线是梯度累积、AMP、可选 `torch.compile` 和分阶段 profiler。FP32 eager 继续作为参考；optimizer update、micro-step、有效 Token 和恢复等级必须先统一，才能可信比较不同 dtype/backend。
 
-- FP32 参考路径继续存在；
-- 小模型上比较 loss 趋势、梯度有限性和保存恢复；
-- 精确恢复声明需要按 dtype、后端和非确定性特征重新定义，不能沿用 CPU 位级等价承诺。
+进入下一版前应证明：
 
-### M2：数据规模扩展
+- 累积梯度与等价大 batch 在定义条件下一致；
+- AMP overflow、梯度裁剪和 scheduler step 顺序正确；
+- CPU FP32 exact resume 不回归；
+- benchmark 区分预热、编译和稳态吞吐。
 
-候选能力：JSONL/Parquet 文档源、流式 Tokenization、分片缓存、文档感知 packing、padding/loss mask。
+### v0.5：可扩展数据管线
 
-前置验证：
+详细需求：[PRD-v0.5](../../PRD-v0.5.md)。
 
-- 数据身份能描述分片顺序和数据源版本；
-- 训练/验证和文档边界不泄漏；
-- 分布式 sampler 的 epoch/offset/RNG 可以恢复；
-- Cache manifest 支持分片级校验与部分重建。
+主线是 Text/JSONL/可选 Parquet 文档源、流式 Tokenization、Cache v2 shard、packing/padding/loss mask 和可恢复 sampler。训练/验证隔离仍在窗口化前完成。
 
-### M3：模型结构实验
+进入下一版前应证明：
 
-候选能力：RoPE、RMSNorm、SwiGLU、Grouped-query Attention、融合 Attention 对照。
+- 构建峰值内存由缓冲区和 shard 上限约束；
+- manifest-last 原子提交和局部校验不会发布半成品；
+- packing 不产生跨文档错误 target；
+- sampler 恢复后下一批样本身份一致。
 
-前置验证：
+### v0.6：高性能 Attention
 
-- 每种结构独立进入 `ModelConfig` 和 Checkpoint 身份；
-- 因果性、普通/缓存前向等价和参数量测试继续通过；
-- 改用 RoPE 后可重新设计滑动窗口 Cache，不能混用绝对位置假设。
+详细需求：[PRD-v0.6](../../PRD-v0.6.md)。
 
-### M4：微调与对齐
+主线是在永久保留 educational Attention 的同时增加 PyTorch SDPA adapter、能力路由和 shape benchmark。它覆盖 MHA/GQA/MQA、mask、AMP/compile 及 KV Cache 组合，但不自研 kernel。
 
-候选能力：监督微调数据格式、loss mask、LoRA、偏好优化。
+进入下一版前应证明：
 
-前置验证：
+- educational/SDPA forward、backward 和生成在声明条件下等价；
+- backend 回退原因和实际 kernel 可观察；
+- 权重结构不因 backend 改变；
+- 至少形成一个目标设备的真实收益或无收益结论。
 
-- 先区分预训练 Token 与只参与上下文、不参与 loss 的 Token；
-- 数据许可、隐私和训练产物中的记忆风险有独立记录；
-- Base 模型、Adapter、Tokenizer 和微调数据拥有组合身份。
+### v0.7：监督微调与 LoRA
 
-### M5：推理服务
+详细需求：[PRD-v0.7](../../PRD-v0.7.md)。
 
-候选能力：HTTP API、动态批处理、请求级随机种子、流式输出、连续批处理、量化。
+主线是版本化 message schema、chat template、assistant-only loss 和 LoRA Adapter。base、Tokenizer、模板、数据和 Adapter 必须构成可验证的组合身份。
 
-概念架构：
+进入下一版前应证明：
 
-```mermaid
-flowchart LR
-    clients[客户端] --> api[API 层]
-    api --> scheduler[请求调度与动态 Batch]
-    scheduler --> engine[推理引擎]
-    engine --> modelStore[模型和 Tokenizer 注册表]
-    engine --> kvManager[请求级 KV Cache 管理]
-    engine --> stream[Token 流输出]
-    stream --> clients
-    engine --> telemetry[延迟 吞吐 显存与错误指标]
-```
+- system/user/padding Token 不贡献 assistant loss；
+- LoRA 只更新声明参数，base 权重保持不变；
+- merged/unmerged 推理一致；
+- 训练与生成使用同一模板身份。
 
-前置验证：
+### v0.8：HTTP 流式推理服务
 
-- 每个请求的 Prompt、采样器和 KV Cache 完全隔离；
-- batching 不改变单请求 Token 序列；
-- 明确 TTFT、TPOT、吞吐、显存、取消和背压指标；
-- Checkpoint 加载边界需要针对不可信输入重新设计安全策略。
+详细需求：[PRD-v0.8](../../PRD-v0.8.md)。
 
-### M6：RAG 与应用层
+主线是共享 generation engine、HTTP JSON/SSE、请求级 RNG/KV Cache、动态 batch、取消、背压和资源上限。默认只监听 loopback，并只加载管理员配置的可信本地制品。
 
-候选能力：文档索引、召回、上下文拼接、来源引用、聊天状态。
+发布前应证明：
 
-应保持 RAG 与基础模型解耦：检索负责选择外部证据，Prompt 编排负责控制上下文预算，TinyLLM 生成器仍只消费 Token。评估必须分别测召回质量、上下文使用、生成忠实度和端到端延迟。
+- CLI、服务单请求和动态 batch 的每请求 Token IDs 一致；
+- 请求加入、取消和超时不会影响其他请求状态；
+- TTFT、TPOT、P99、总吞吐和 Cache 内存同时可观察；
+- 队列、Token、Cache、并发和 SSE buffer 全部有界。
 
-## 暂不建议优先的功能
+## 暂后能力
 
-在单机正确性、基线性能和数据规模问题没有量化前，不建议直接进入 MoE、多机训练、投机解码或自研 CUDA Kernel。这些功能会同时扩大模型、系统与验证复杂度，容易失去 TinyLLM 的教学可读性。
+量化/QLoRA、DPO、RAG、PagedAttention、投机解码、分布式训练/推理、自研 CUDA/MPS kernel、MoE 和长上下文 scaling 都不进入 v0.8。它们会改变数值、身份、资源或服务不变量，需要在前述基线稳定后分别立项。
 
 ## 演进决策模板
 
-每个新能力至少回答：
+每个新增能力至少回答：
 
 - 用户或学习目标是什么？
-- 它改变了哪条稳定接口？
-- 参考实现是什么？
-- 正确性不变量和失败模式是什么？
-- 需要加入哪些配置、身份和 Checkpoint 字段？
+- 它改变哪条稳定接口和持久化身份？
+- 可长期保留的参考实现是什么？
+- 正确性不变量、资源上限和失败模式是什么？
+- 需要加入哪些配置、Checkpoint/manifest/artifact/API 字段？
 - 如何证明性能收益来自真实工作量减少？
 - 旧制品如何加载、迁移或显式拒绝？
-
+- 哪些结论是自动化证明，哪些依赖目标硬件或数据实测？
