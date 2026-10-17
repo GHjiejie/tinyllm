@@ -28,6 +28,7 @@ tinyllm-train = "tinyllm.train:main"
 tinyllm-evaluate = "tinyllm.evaluate:main"
 tinyllm-generate = "tinyllm.generate:main"
 tinyllm-compare = "tinyllm.compare:main"
+tinyllm-dashboard = "tinyllm.dashboard:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

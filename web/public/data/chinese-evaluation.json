@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-10-18T02:04:40.723459+08:00",
+  "device": "mps",
+  "torch_version": "2.13.0",
+  "comparison": "same model, tokenizer, seed and token budget; different training corpora",
+  "tokenizer_sha256": "b6336356ce476933f2cb579de2722a8ee90db8bbea470850231c56c03845d3b8",
+  "tokenizer_vocab_size": 4389,
+  "model_config": {
+    "type": "gpt",
+    "vocab_size": 4389,
+    "context_length": 64,
+    "n_layers": 4,
+    "d_model": 256,
+    "n_heads": 4,
+    "d_ff": 528,
+    "dropout": 0.1,
+    "bias": true,
+    "tie_embeddings": true,
+    "norm_type": "layernorm",
+    "norm_epsilon": 1e-05,
+    "position_encoding": "learned",
+    "rope_base": 10000.0,
+    "mlp_type": "gelu",
+    "n_kv_heads": 4
+  },
+  "training_seed": 1337,
+  "training_signature": "4325f7496403b5c6d4d9c3216d118e92bfe5c69daa397b63503a92cac8fc58b4",
+  "datasets": [
+    {
+      "id": "large_holdout",
+      "source_run_id": "run-7b2cf310a73a",
+      "source": "曹雪芹《紅樓夢》；Project Gutenberg #24264；18世纪原文；https://www.gutenberg.org/ebooks/24264",
+      "source_corpus_sha256": "73c48ed89c3cbb3dd6fda77a5ade80aa200742f097d3e0ace18064310abeb02d",
+      "source_data_fingerprint": "649c69f00a3442e8ee4edf0d79ded7b7af1bb69087f7822e22342f0862323e48",
+      "split": "actual training corpus ordered final 10%; not tokenizer reference",
+      "character_range": [
+        781808,
+        868676
+      ],
+      "characters": 86868,
+      "text_sha256": "310617fa00c402965daf80ee63d359db79e50e515e9e940648154a78699a03f4",
+      "token_count": 86869,
+      "unknown_token_count": 48,
+      "unknown_token_rate": 0.0005525561477627232,
+      "evaluated_unknown_target_count": 47,
+      "evaluated_unknown_target_rate": 0.0005411753868828298,
+      "context_length": 64,
+      "batch_size": 8,
+      "total_complete_windows": 1357,
+      "evaluated_windows": 1357,
+      "total_batches": 170,
+      "evaluated_batches": 170,
+      "total_complete_target_count": 86848,
+      "evaluated_target_count": 86848,
+      "trailing_target_count_not_evaluated": 20,
+      "complete_window_coverage": 1.0,
+      "evaluation_scope": "full",
+      "raw_data_identity_verified": true
+    },
+    {
+      "id": "small_holdout",
+      "source_run_id": "run-7124f88a990d",
+      "source": "TinyLLM原创合成样例；MIT；data/sample.txt",
+      "source_corpus_sha256": "d6581a4c68173285bcc52e967c2a0ea6a327e6800252caff7c8a5abb7492d12b",
+      "source_data_fingerprint": "1ba85a6e7ac843dfba2f1f64a327fe52643036c6fb026ff2ebd884eba3986a4e",
+      "split": "actual training corpus ordered final 10%; not tokenizer reference",
+      "character_range": [
+        1243,
+        1382
+      ],
+      "characters": 139,
+      "text_sha256": "77e5933d256b519a381ab725db1846ab8b7281c6dc1f6b1393efc600f0b926e5",
+      "token_count": 140,
+      "unknown_token_count": 6,
+      "unknown_token_rate": 0.04285714285714286,
+      "evaluated_unknown_target_count": 6,
+      "evaluated_unknown_target_rate": 0.046875,
+      "context_length": 64,
+      "batch_size": 8,
+      "total_complete_windows": 2,
+      "evaluated_windows": 2,
+      "total_batches": 1,
+      "evaluated_batches": 1,
+      "total_complete_target_count": 128,
+      "evaluated_target_count": 128,
+      "trailing_target_count_not_evaluated": 11,
+      "complete_window_coverage": 1.0,
+      "evaluation_scope": "full",
+      "raw_data_identity_verified": true
+    }
+  ],
+  "generation_settings": {
+    "prompts": [
+      "清晨，",
+      "寶玉道：“",
+      "他想了想，"
+    ],
+    "seed": 1337,
+    "max_new_tokens": 80,
+    "temperature": 0.8,
+    "top_k": 20,
+    "top_p": 0.95
+  },
+  "runs": [
+    {
+      "role": "small",
+      "run_id": "run-7124f88a990d",
+      "name": "小语料控制 · 328万 · 3000步",
+      "corpus_source": "TinyLLM原创合成样例；MIT；data/sample.txt",
+      "corpus_sha256": "d6581a4c68173285bcc52e967c2a0ea6a327e6800252caff7c8a5abb7492d12b",
+      "training_data_fingerprint": "1ba85a6e7ac843dfba2f1f64a327fe52643036c6fb026ff2ebd884eba3986a4e",
+      "checkpoint": "latest",
+      "checkpoint_sha256": "3dc1ca60930b41954a53e606c2c980b6774e16f44e07365b2b1476f3370be789",
+      "parameters": 3281728,
+      "step": 3000,
+      "max_steps": 3000,
+      "tokens_seen": 1536000,
+      "batch_size": 8,
+      "training_characters": 1243,
+      "validation": {
+        "large_holdout": {
+          "loss": 11.043786327893363,
+          "perplexity": 62554.05412187048,
+          "evaluated_target_count": 86848,
+          "evaluated_batches": 170,
+          "elapsed_seconds": 2.9392752088606358
+        },
+        "small_holdout": {
+          "loss": 10.145122528076172,
+          "perplexity": 25466.58623261061,
+          "evaluated_target_count": 128,
+          "evaluated_batches": 1,
+          "elapsed_seconds": 0.0479794992133975
+        }
+      },
+      "generations": [
+        {
+          "prompt": "清晨，",
+          "prompt_unknown_token_count": 0,
+          "text": "清晨，城市还没有完全醒来。第一班电车沿着河岸缓慢前行，车窗映出淡蓝色的天空。年轻的研究员背着书包走进实验室，打开电脑，开始记录今天的第一个实验。\n\n他准备训练一个很小",
+          "new_text": "城市还没有完全醒来。第一班电车沿着河岸缓慢前行，车窗映出淡蓝色的天空。年轻的研究员背着书包走进实验室，打开电脑，开始记录今天的第一个实验。\n\n他准备训练一个很小",
+          "new_token_count": 80,
+          "used_kv_cache": true,
+          "cache_bytes": 524288,
+          "new_text_characters": 80,
+          "longest_training_match_characters": 80,
+          "longest_training_match_ratio": 1.0
+        },
+        {
+          "prompt": "寶玉道：“",
+          "prompt_unknown_token_count": 0,
+          "text": "寶玉道：“络，再经过另一条残差连接。\n\n训练开始时，所有参数接近随机。词表中每个词元的概率差不多，因此交叉熵接近词表大小的自然对数。随着优化器不断更新参数，训练损失逐渐下",
+          "new_text": "络，再经过另一条残差连接。\n\n训练开始时，所有参数接近随机。词表中每个词元的概率差不多，因此交叉熵接近词表大小的自然对数。随着优化器不断更新参数，训练损失逐渐下",
+          "new_token_count": 80,
+          "used_kv_cache": true,
+          "cache_bytes": 524288,
+          "new_text_characters": 80,
+          "longest_training_match_characters": 80,
+          "longest_training_match_ratio": 1.0
+        },
+        {
+          "prompt": "他想了想，",
+          "prompt_unknown_token_count": 0,
+          "text": "他想了想，再用相似度对值求加权和。因果掩码遮住未来的位置，所以模型不能偷看尚未出现的答案。\n\n多个注意力头可以观察不同的关系。有的头关注临近字符，有的头关注标点，有的头可",
+          "new_text": "再用相似度对值求加权和。因果掩码遮住未来的位置，所以模型不能偷看尚未出现的答案。\n\n多个注意力头可以观察不同的关系。有的头关注临近字符，有的头关注标点，有的头可",
+          "new_token_count": 80,
+          "used_kv_cache": true,
+          "cache_bytes": 524288,
+          "new_text_characters": 80,
+          "longest_training_match_characters": 80,
+          "longest_training_match_ratio": 1.0
+        }
+      ]
+    },
+    {
+      "role": "large",
+      "run_id": "run-7b2cf310a73a",
+      "name": "中文语料《红楼梦》· 328万 · 3000步",
+      "corpus_source": "曹雪芹《紅樓夢》；Project Gutenberg #24264；18世纪原文；https://www.gutenberg.org/ebooks/24264",
+      "corpus_sha256": "73c48ed89c3cbb3dd6fda77a5ade80aa200742f097d3e0ace18064310abeb02d",
+      "training_data_fingerprint": "649c69f00a3442e8ee4edf0d79ded7b7af1bb69087f7822e22342f0862323e48",
+      "checkpoint": "latest",
+      "checkpoint_sha256": "5af31deb32fa61f86b96dae4bd47e735308be8ee2a5dd4bfc65dccacdb83899f",
+      "parameters": 3281728,
+      "step": 3000,
+      "max_steps": 3000,
+      "tokens_seen": 1536000,
+      "batch_size": 8,
+      "training_characters": 781808,
+      "validation": {
+        "large_holdout": {
+          "loss": 4.06448623443581,
+          "perplexity": 58.234981707294246,
+          "evaluated_target_count": 86848,
+          "evaluated_batches": 170,
+          "elapsed_seconds": 3.511241167783737
+        },
+        "small_holdout": {
+          "loss": 8.343084335327148,
+          "perplexity": 4201.027156014547,
+          "evaluated_target_count": 128,
+          "evaluated_batches": 1,
+          "elapsed_seconds": 0.051812791265547276
+        }
+      },
+      "generations": [
+        {
+          "prompt": "清晨，",
+          "prompt_unknown_token_count": 0,
+          "text": "清晨， 只見寶釵忙走出去，又有襲人來說道：“我不好，只是我們說著，我就回去了．二爺這是你們這兩個東西，我們都說這話了，你們家里還是什么樣。”探春又向他說道：“他就是你",
+          "new_text": " 只見寶釵忙走出去，又有襲人來說道：“我不好，只是我們說著，我就回去了．二爺這是你們這兩個東西，我們都說這話了，你們家里還是什么樣。”探春又向他說道：“他就是你",
+          "new_token_count": 80,
+          "used_kv_cache": true,
+          "cache_bytes": 524288,
+          "new_text_characters": 80,
+          "longest_training_match_characters": 6,
+          "longest_training_match_ratio": 0.075
+        },
+        {
+          "prompt": "寶玉道：“",
+          "prompt_unknown_token_count": 0,
+          "text": "寶玉道：“我怎么樣？你說不過你，他再去，你們不知道了， 他倒叫你說著，我就叫人去罷。”一面說，只見一面又有兩個人說：“你這樣話，他是什么樣子。”賈政見了他兩個，說道：“你",
+          "new_text": "我怎么樣？你說不過你，他再去，你們不知道了， 他倒叫你說著，我就叫人去罷。”一面說，只見一面又有兩個人說：“你這樣話，他是什么樣子。”賈政見了他兩個，說道：“你",
+          "new_token_count": 80,
+          "used_kv_cache": true,
+          "cache_bytes": 524288,
+          "new_text_characters": 80,
+          "longest_training_match_characters": 8,
+          "longest_training_match_ratio": 0.1
+        },
+        {
+          "prompt": "他想了想，",
+          "prompt_unknown_token_count": 0,
+          "text": "他想了想，他也不是了．我不過你的，你們家說話不好．不好，只是我們說著，我就是誰知道， 我們還有這兩個東西，那里都說這話， 你們家里還是什么樣呢．如今又沒有個什么話，我這會",
+          "new_text": "他也不是了．我不過你的，你們家說話不好．不好，只是我們說著，我就是誰知道， 我們還有這兩個東西，那里都說這話， 你們家里還是什么樣呢．如今又沒有個什么話，我這會",
+          "new_token_count": 80,
+          "used_kv_cache": true,
+          "cache_bytes": 524288,
+          "new_text_characters": 80,
+          "longest_training_match_characters": 5,
+          "longest_training_match_ratio": 0.0625
+        }
+      ]
+    }
+  ],
+  "large_holdout_comparison": {
+    "large_minus_small_loss": -6.979300093457553,
+    "large_to_small_perplexity_ratio": 0.0009309545564199303
+  }
+}

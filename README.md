@@ -66,6 +66,18 @@ uv run python -m tinyllm.generate \
   --top-p 0.95
 ```
 
+To increase model capacity on the same sample, use the four-layer, 256-wide character profile. With the sample's 406-token vocabulary it has 3,279,872 parameters, about 25.2 times the two-layer smoke model. The tiny corpus is intended to expose learning and overfitting, so more parameters do not imply better held-out quality.
+
+```bash
+uv run python -m tinyllm.tokenizer.train --config configs/tiny-gpt-medium-smoke.yaml
+uv run python -m tinyllm.train --config configs/tiny-gpt-medium-smoke.yaml
+uv run python -m tinyllm.generate \
+  --checkpoint checkpoints/tiny-gpt-medium-smoke/latest.pt \
+  --prompt "研究员" \
+  --max-new-tokens 80 \
+  --top-p 0.95
+```
+
 TinyGPT declares KV Cache capability and uses it by default. Add `--no-kv-cache` to run the full-prefix reference path against the same checkpoint. Bigram automatically uses its original reference path. Generation results distinguish whether caching was requested, actually used, or rejected by a model capability fallback.
 
 Train the all-modern smoke profile and inspect structured generation statistics:
@@ -153,12 +165,32 @@ The bundled configs serve different purposes:
 | `configs/byte-bpe.yaml` | Train a 512-token Byte-BPE tokenizer on the sample |
 | `configs/bigram.yaml` | Validate the full pipeline with the Bigram baseline |
 | `configs/tiny-gpt-smoke.yaml` | Train a fast two-layer character TinyGPT |
+| `configs/tiny-gpt-medium-smoke.yaml` | Train a four-layer, 256-wide character TinyGPT with approximately 3.28M parameters on the sample |
 | `configs/tiny-gpt.yaml` | Target approximately 4M-parameter Byte-BPE experiment |
 | `configs/tiny-gpt-classic-v0.3-smoke.yaml` | CPU classic baseline for v0.3 comparison |
 | `configs/tiny-gpt-modern-smoke.yaml` | CPU-scale RMSNorm/RoPE/SwiGLU/GQA smoke experiment |
 | `configs/tiny-gpt-modern.yaml` | Parameter-near modern Byte-BPE experiment |
 
 Training writes raw JSONL events containing loss, perplexity, learning rate, gradient norm, tokens per second, tokens seen, and available device memory. Local corpora, logs, tokenizers, and checkpoints are ignored by Git.
+
+## React training dashboard
+
+The local [training dashboard](web/README.md) connects to a real PyTorch backend: edit model and training settings, start or stop a run, follow live metric curves and validation-time text previews, and generate from saved checkpoints. It also retains the recorded 130K- and 3.28M-parameter experiments for comparison.
+
+```bash
+cd web
+npm ci
+npm run dev:full
+```
+
+After Python dependencies are installed, this starts the local API on port 5181 and the frontend on port 5180. Jobs and checkpoints are saved separately under `artifacts/live-runs/`. For separate terminals, start `.venv/bin/python -m tinyllm.dashboard` at the repository root and `npm run dev` in `web/`. Historical playback remains available; refresh its original snapshot with `python scripts/export_dashboard.py`.
+
+The [larger Chinese corpus experiment](docs/experiments/chinese-corpus-comparison.md) replaces the tiny sample with 868,676 characters from the public-domain *Dream of the Red Chamber*. Two controlled 3.28M-parameter runs share a vocabulary, model and training budget. The page compares their real curves, saved generations and evaluation on the same unseen Chinese text. To reproduce while the dashboard is running:
+
+```bash
+.venv/bin/python scripts/prepare_chinese_corpus.py
+.venv/bin/python scripts/run_chinese_comparison.py --max-steps 3000 --evaluate
+```
 
 ## Tests
 

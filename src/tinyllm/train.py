@@ -6,6 +6,7 @@ import argparse
 import math
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -42,7 +43,7 @@ from tinyllm.runtime import (
     set_seed,
     synchronize,
 )
-from tinyllm.tokenizer import load_tokenizer
+from tinyllm.tokenizer import Tokenizer, load_tokenizer
 
 
 def language_model_loss(logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
@@ -136,8 +137,10 @@ def train_experiment(
     allow_non_exact_resume: bool = False,
     allow_legacy_resume: bool = False,
     stop_after_step: int | None = None,
+    stop_requested: Callable[[], bool] | None = None,
+    on_validation: Callable[[nn.Module, Tokenizer, int], None] | None = None,
 ) -> Path:
-    """Run the configured experiment and return the latest checkpoint path."""
+    """Train with optional cooperative stopping and post-validation previews."""
 
     config = load_experiment_config(config_path)
     tokenizer = load_tokenizer(config.tokenizer.path)
@@ -276,6 +279,7 @@ def train_experiment(
     peak_memory_bytes: int | None = None
     reset_peak_device_memory(device)
     final_step = start_step
+    stopped = False
     with JsonlLogger(config.training.log_path) as logger:
         logger.log(
             "run_start",
@@ -297,6 +301,9 @@ def train_experiment(
             **data_stats,
         )
         for step in range(start_step + 1, final_target_step + 1):
+            if stop_requested is not None and stop_requested():
+                stopped = True
+                break
             final_step = step
             learning_rate = learning_rate_at_step(step, config.training)
             for group in optimizer.param_groups:
@@ -386,6 +393,8 @@ def train_experiment(
                     best_loss=best_validation_loss,
                     improved=improved,
                 )
+                if on_validation is not None:
+                    on_validation(model, tokenizer, step)
 
             if step % config.training.checkpoint_interval == 0:
                 persist(latest_path, step)
@@ -403,6 +412,7 @@ def train_experiment(
             best_validation_loss=best_validation_loss,
             wall_clock_seconds=wall_clock_seconds,
             checkpoint=str(latest_path),
+            stopped=stopped,
         )
     return latest_path
 

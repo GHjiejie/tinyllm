@@ -1,0 +1,1392 @@
+{
+  "schemaVersion": 1,
+  "source": "recorded",
+  "corpus": {
+    "text": "清晨，城市还没有完全醒来。第一班电车沿着河岸缓慢前行，车窗映出淡蓝色的天空。年轻的研究员背着书包走进实验室，打开电脑，开始记录今天的第一个实验。\n\n他准备训练一个很小的语言模型。模型不知道文字是什么，也不知道故事是什么，它最初只看见一串整数。每个整数代表一个字符或一段字节，模型的任务只是根据前面的整数预测下一个整数。\n\n原始文本先经过分词器，分词器把文本转换成编号。编号进入数据集，数据集把相邻序列错开一个位置。输入是今天的天气，目标是天的天气真。这个简单的偏移定义了下一个词元预测任务。\n\n最简单的基线叫作二元语言模型。它只观察当前词元，然后预测下一个词元。虽然它没有注意力，也不能理解长距离关系，但它可以验证分词、批处理、损失函数、优化器、保存和生成是否正确。\n\n当基线稳定以后，研究员开始实现注意力。他把输入投影成查询、键和值，计算查询和键的相似度，再用相似度对值求加权和。因果掩码遮住未来的位置，所以模型不能偷看尚未出现的答案。\n\n多个注意力头可以观察不同的关系。有的头关注临近字符，有的头关注标点，有的头可能关注更远的重复结构。注意力输出经过残差连接，随后进入前馈网络，再经过另一条残差连接。\n\n训练开始时，所有参数接近随机。词表中每个词元的概率差不多，因此交叉熵接近词表大小的自然对数。随着优化器不断更新参数，训练损失逐渐下降，验证损失则用来判断模型是否只是在背诵训练文本。\n\n研究员先让模型反复学习一个固定批次。如果实现正确，小模型应该很快记住这个批次，损失接近零。如果损失不下降，他就检查标签偏移、因果掩码、张量形状和梯度，而不是盲目增加模型规模。\n\n检查点保存模型参数、优化器状态、训练步数、随机数状态、配置和分词器。重新加载检查点以后，相同输入应该得到相同输出，训练也应该从原来的位置继续，而不是悄悄开始一次新的实验。\n\n生成文本时，模型一次只预测一个词元。贪心解码总是选择分数最高的候选；温度控制分布的平缓程度；前若干名采样限制候选数量；累积概率采样保留总概率达到阈值的最小候选集合。\n\n字符分词器很容易理解，它让每个字符拥有一个编号。字节级分词器先把文本转换为 UTF-8 字节，再反复合并常见的相邻字节。基础词表覆盖全部二百五十六个字节，因此任何合法文本都可以表示，不需要未知词元。\n\n这个项目不追求庞大的参数量。一个几百万参数的模型已经足以展示完整链路，也能在普通设备上反复训练。重要的不是模型听起来多么聪明，而是每一个模块都能解释，每一个结论都有测试支持。\n\n傍晚，第一轮训练结束。日志里保存着损失、困惑度、梯度范数、学习率、训练速度和已经看过的词元数量。研究员输入一小段提示，模型生成的句子还很笨拙，却已经带有语料中的节奏和结构。\n\n第二天，他更换随机种子，调整上下文长度，比较字符分词与字节合并的差异。他没有一次加入所有新技术，而是每次只改变一个因素，记录参数量、速度、内存和验证损失的变化。\n\n实验笔记写道：先证明链路正确，再讨论性能；先建立简单基线，再增加复杂结构；先保存可以复现的证据，再相信看起来合理的结果。小模型的价值，在于让每一次变化都清晰可见。\n\n河面上的灯光渐渐亮起，电车再次经过实验室窗外。电脑仍在安静地计算下一个词元，模型仍在一遍遍阅读同样的文字。一次预测很小，许多次预测连在一起，就构成了不断延伸的文本。\n",
+    "trainText": "清晨，城市还没有完全醒来。第一班电车沿着河岸缓慢前行，车窗映出淡蓝色的天空。年轻的研究员背着书包走进实验室，打开电脑，开始记录今天的第一个实验。\n\n他准备训练一个很小的语言模型。模型不知道文字是什么，也不知道故事是什么，它最初只看见一串整数。每个整数代表一个字符或一段字节，模型的任务只是根据前面的整数预测下一个整数。\n\n原始文本先经过分词器，分词器把文本转换成编号。编号进入数据集，数据集把相邻序列错开一个位置。输入是今天的天气，目标是天的天气真。这个简单的偏移定义了下一个词元预测任务。\n\n最简单的基线叫作二元语言模型。它只观察当前词元，然后预测下一个词元。虽然它没有注意力，也不能理解长距离关系，但它可以验证分词、批处理、损失函数、优化器、保存和生成是否正确。\n\n当基线稳定以后，研究员开始实现注意力。他把输入投影成查询、键和值，计算查询和键的相似度，再用相似度对值求加权和。因果掩码遮住未来的位置，所以模型不能偷看尚未出现的答案。\n\n多个注意力头可以观察不同的关系。有的头关注临近字符，有的头关注标点，有的头可能关注更远的重复结构。注意力输出经过残差连接，随后进入前馈网络，再经过另一条残差连接。\n\n训练开始时，所有参数接近随机。词表中每个词元的概率差不多，因此交叉熵接近词表大小的自然对数。随着优化器不断更新参数，训练损失逐渐下降，验证损失则用来判断模型是否只是在背诵训练文本。\n\n研究员先让模型反复学习一个固定批次。如果实现正确，小模型应该很快记住这个批次，损失接近零。如果损失不下降，他就检查标签偏移、因果掩码、张量形状和梯度，而不是盲目增加模型规模。\n\n检查点保存模型参数、优化器状态、训练步数、随机数状态、配置和分词器。重新加载检查点以后，相同输入应该得到相同输出，训练也应该从原来的位置继续，而不是悄悄开始一次新的实验。\n\n生成文本时，模型一次只预测一个词元。贪心解码总是选择分数最高的候选；温度控制分布的平缓程度；前若干名采样限制候选数量；累积概率采样保留总概率达到阈值的最小候选集合。\n\n字符分词器很容易理解，它让每个字符拥有一个编号。字节级分词器先把文本转换为 UTF-8 字节，再反复合并常见的相邻字节。基础词表覆盖全部二百五十六个字节，因此任何合法文本都可以表示，不需要未知词元。\n\n这个项目不追求庞大的参数量。一个几百万参数的模型已经足以展示完整链路，也能在普通设备上反复训练。重要的不是模型听起来多么聪明，而是每一个模块都能解释，每一个结论都有测试支持。\n\n傍晚，第一轮训练结束。日志里保存着损失、困惑度、梯度范数、学习率、训练速度和已经看过的词元数量。研究员输入一小段提示，模型生成的句子还很笨拙，却已经带有语料中的节奏和结构。\n\n第二天，他更换随机种子，调整上下文长度，比较字符分词与字节合并的差异。他没有一次加入所有新技术，而是每次只改变一个因素，记录参数量、速度、内存和验证损失的变化。\n\n实验笔记写道：先证明链路正确，再讨论性能；先建立简单基",
+    "validationText": "线，再增加复杂结构；先保存可以复现的证据，再相信看起来合理的结果。小模型的价值，在于让每一次变化都清晰可见。\n\n河面上的灯光渐渐亮起，电车再次经过实验室窗外。电脑仍在安静地计算下一个词元，模型仍在一遍遍阅读同样的文字。一次预测很小，许多次预测连在一起，就构成了不断延伸的文本。\n",
+    "trainTokens": 1244,
+    "validationTokens": 140,
+    "vocabSize": 406,
+    "validationTargets": 128
+  },
+  "runs": [
+    {
+      "id": "small",
+      "name": "TinyGPT · 初始模型",
+      "shortName": "初始模型",
+      "parameters": 130176,
+      "parameterGroups": {
+        "blocks": 99968,
+        "final_norm": 128,
+        "position_embedding": 4096,
+        "token_embedding": 25984
+      },
+      "model": {
+        "n_layers": 2,
+        "d_model": 64,
+        "n_heads": 4,
+        "d_ff": 256,
+        "context_length": 64,
+        "vocab_size": 406
+      },
+      "trainingConfig": {
+        "batch_size": 8,
+        "max_steps": 500,
+        "learning_rate": 0.001,
+        "min_learning_rate": 0.0001,
+        "warmup_steps": 20,
+        "weight_decay": 0.1,
+        "gradient_clip": 1.0,
+        "seed": 1337
+      },
+      "device": "mps",
+      "dtype": "torch.float32",
+      "durationSeconds": 3.79992579203099,
+      "dataFingerprint": "68fbc57338450e5168c15af67be6497ecff362e1f2d28e0fd66d25bd15d9ff8d",
+      "tokenizerFingerprint": "4cb450bcdb66ce664b67f75bb3c9a288972dfc001af3f4935632880e74ff85f6",
+      "training": [
+        {
+          "step": 1,
+          "loss": 6.029558181762695,
+          "perplexity": 415.5313994689927,
+          "learningRate": 5e-05,
+          "gradientNorm": 1.020076036453247,
+          "tokensPerSecond": 2946.357738691161,
+          "tokensSeen": 512,
+          "memoryBytes": 11627008
+        },
+        {
+          "step": 10,
+          "loss": 5.868910789489746,
+          "perplexity": 353.8633386158077,
+          "learningRate": 0.0005,
+          "gradientNorm": 0.9519702792167664,
+          "tokensPerSecond": 32217.514816592255,
+          "tokensSeen": 5120,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 20,
+          "loss": 5.640627861022949,
+          "perplexity": 281.63949343487036,
+          "learningRate": 0.001,
+          "gradientNorm": 1.2030339241027832,
+          "tokensPerSecond": 87130.76778392673,
+          "tokensSeen": 10240,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 30,
+          "loss": 5.368629455566406,
+          "perplexity": 214.56859030320828,
+          "learningRate": 0.0009990365154573715,
+          "gradientNorm": 1.0798481702804565,
+          "tokensPerSecond": 89399.78180471947,
+          "tokensSeen": 15360,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 40,
+          "loss": 4.945643424987793,
+          "perplexity": 140.56126239034302,
+          "learningRate": 0.0009961501876182147,
+          "gradientNorm": 1.4304916858673096,
+          "tokensPerSecond": 87251.16225936967,
+          "tokensSeen": 20480,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 50,
+          "loss": 4.687302589416504,
+          "perplexity": 108.55995374149633,
+          "learningRate": 0.0009913533761814538,
+          "gradientNorm": 1.3193217515945435,
+          "tokensPerSecond": 87248.93147780241,
+          "tokensSeen": 25600,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 60,
+          "loss": 4.393523216247559,
+          "perplexity": 80.92503370002967,
+          "learningRate": 0.0009846666218300806,
+          "gradientNorm": 1.0964299440383911,
+          "tokensPerSecond": 43349.726247343344,
+          "tokensSeen": 30720,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 70,
+          "loss": 4.128413200378418,
+          "perplexity": 62.07933726871197,
+          "learningRate": 0.0009761185582727977,
+          "gradientNorm": 1.1722602844238281,
+          "tokensPerSecond": 87548.30455690675,
+          "tokensSeen": 35840,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 80,
+          "loss": 3.8209173679351807,
+          "perplexity": 45.64606335456921,
+          "learningRate": 0.000965745789630079,
+          "gradientNorm": 1.2718435525894165,
+          "tokensPerSecond": 85795.3177566682,
+          "tokensSeen": 40960,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 90,
+          "loss": 3.60882568359375,
+          "perplexity": 36.922668450998515,
+          "learningRate": 0.0009535927336897097,
+          "gradientNorm": 1.1543359756469727,
+          "tokensPerSecond": 86982.98951716938,
+          "tokensSeen": 46080,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 100,
+          "loss": 3.413088321685791,
+          "perplexity": 30.358857549143693,
+          "learningRate": 0.0009397114317029975,
+          "gradientNorm": 1.0882452726364136,
+          "tokensPerSecond": 85913.24775740274,
+          "tokensSeen": 51200,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 110,
+          "loss": 3.2144055366516113,
+          "perplexity": 24.88849221624386,
+          "learningRate": 0.0009241613255361454,
+          "gradientNorm": 1.2948355674743652,
+          "tokensPerSecond": 27357.39944679569,
+          "tokensSeen": 56320,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 120,
+          "loss": 3.141404628753662,
+          "perplexity": 23.136342016863768,
+          "learningRate": 0.0009070090031310558,
+          "gradientNorm": 1.4102863073349,
+          "tokensPerSecond": 87656.59773478932,
+          "tokensSeen": 61440,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 130,
+          "loss": 2.9817919731140137,
+          "perplexity": 19.723128312193463,
+          "learningRate": 0.0008883279133655398,
+          "gradientNorm": 1.6217690706253052,
+          "tokensPerSecond": 86785.36208995948,
+          "tokensSeen": 66560,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 140,
+          "loss": 2.6669936180114746,
+          "perplexity": 14.396622320783043,
+          "learningRate": 0.0008681980515339464,
+          "gradientNorm": 1.4117810726165771,
+          "tokensPerSecond": 87133.60984094889,
+          "tokensSeen": 71680,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 150,
+          "loss": 2.6065940856933594,
+          "perplexity": 13.552812436715818,
+          "learningRate": 0.000846705616795031,
+          "gradientNorm": 1.6558176279067993,
+          "tokensPerSecond": 79339.20140710392,
+          "tokensSeen": 76800,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 160,
+          "loss": 2.4207308292388916,
+          "perplexity": 11.254081121688081,
+          "learningRate": 0.0008239426430539243,
+          "gradientNorm": 1.4470311403274536,
+          "tokensPerSecond": 43160.69198980337,
+          "tokensSeen": 81920,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 170,
+          "loss": 2.3467607498168945,
+          "perplexity": 10.451659292914128,
+          "learningRate": 0.000800006604858821,
+          "gradientNorm": 1.5321227312088013,
+          "tokensPerSecond": 85364.5742095782,
+          "tokensSeen": 87040,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 180,
+          "loss": 2.0202338695526123,
+          "perplexity": 7.540088124511895,
+          "learningRate": 0.0007750000000000001,
+          "gradientNorm": 1.6421538591384888,
+          "tokensPerSecond": 89647.69097271567,
+          "tokensSeen": 92160,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 190,
+          "loss": 2.0964229106903076,
+          "perplexity": 8.137010976623385,
+          "learningRate": 0.0007490299105985506,
+          "gradientNorm": 1.6266586780548096,
+          "tokensPerSecond": 87622.71914385627,
+          "tokensSeen": 97280,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 200,
+          "loss": 1.7234578132629395,
+          "perplexity": 5.603872145011479,
+          "learningRate": 0.0007222075445642905,
+          "gradientNorm": 1.4837591648101807,
+          "tokensPerSecond": 87551.67447244562,
+          "tokensSeen": 102400,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 210,
+          "loss": 1.824263572692871,
+          "perplexity": 6.198228793025426,
+          "learningRate": 0.0006946477593864227,
+          "gradientNorm": 2.114971399307251,
+          "tokensPerSecond": 43390.091199285016,
+          "tokensSeen": 107520,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 220,
+          "loss": 1.8526055812835693,
+          "perplexity": 6.376412156657817,
+          "learningRate": 0.0006664685702961343,
+          "gradientNorm": 2.1892404556274414,
+          "tokensPerSecond": 72172.94588128681,
+          "tokensSeen": 112640,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 230,
+          "loss": 1.7484631538391113,
+          "perplexity": 5.745765529382471,
+          "learningRate": 0.0006377906449072579,
+          "gradientNorm": 1.7800415754318237,
+          "tokensPerSecond": 86652.86433479431,
+          "tokensSeen": 117760,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 240,
+          "loss": 1.5420973300933838,
+          "perplexity": 4.674383722997636,
+          "learningRate": 0.0006087367864990234,
+          "gradientNorm": 1.852575659751892,
+          "tokensPerSecond": 78866.54952431242,
+          "tokensSeen": 122880,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 250,
+          "loss": 1.5604760646820068,
+          "perplexity": 4.761087291210102,
+          "learningRate": 0.0005794314081535644,
+          "gradientNorm": 1.8018544912338257,
+          "tokensPerSecond": 79547.7282896541,
+          "tokensSeen": 128000,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 260,
+          "loss": 1.4055631160736084,
+          "perplexity": 4.07782238217944,
+          "learningRate": 0.00055,
+          "gradientNorm": 1.9618629217147827,
+          "tokensPerSecond": 66862.48081857638,
+          "tokensSeen": 133120,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 270,
+          "loss": 1.554422378540039,
+          "perplexity": 4.732352227338294,
+          "learningRate": 0.0005205685918464356,
+          "gradientNorm": 1.7776284217834473,
+          "tokensPerSecond": 84984.4248481906,
+          "tokensSeen": 138240,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 280,
+          "loss": 1.3667585849761963,
+          "perplexity": 3.922615242197731,
+          "learningRate": 0.0004912632135009769,
+          "gradientNorm": 1.808727502822876,
+          "tokensPerSecond": 89965.23032205478,
+          "tokensSeen": 143360,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 290,
+          "loss": 1.2685983180999756,
+          "perplexity": 3.555864876161556,
+          "learningRate": 0.0004622093550927423,
+          "gradientNorm": 1.77854323387146,
+          "tokensPerSecond": 87449.61442532587,
+          "tokensSeen": 148480,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 300,
+          "loss": 1.245189905166626,
+          "perplexity": 3.4735943902264514,
+          "learningRate": 0.0004335314297038656,
+          "gradientNorm": 1.8599865436553955,
+          "tokensPerSecond": 94080.03251754871,
+          "tokensSeen": 153600,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 310,
+          "loss": 1.1320955753326416,
+          "perplexity": 3.10215048346386,
+          "learningRate": 0.0004053522406135774,
+          "gradientNorm": 1.7858799695968628,
+          "tokensPerSecond": 41343.5717726329,
+          "tokensSeen": 158720,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 320,
+          "loss": 1.1111621856689453,
+          "perplexity": 3.037886932287035,
+          "learningRate": 0.0003777924554357096,
+          "gradientNorm": 1.5312472581863403,
+          "tokensPerSecond": 80198.30294278926,
+          "tokensSeen": 163840,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 330,
+          "loss": 1.062828779220581,
+          "perplexity": 2.8945474548008527,
+          "learningRate": 0.0003509700894014495,
+          "gradientNorm": 1.6425983905792236,
+          "tokensPerSecond": 88492.83445611672,
+          "tokensSeen": 168960,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 340,
+          "loss": 1.0411001443862915,
+          "perplexity": 2.8323312743212066,
+          "learningRate": 0.0003250000000000001,
+          "gradientNorm": 1.8078919649124146,
+          "tokensPerSecond": 87169.02819239335,
+          "tokensSeen": 174080,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 350,
+          "loss": 1.0781892538070679,
+          "perplexity": 2.9393523083768165,
+          "learningRate": 0.00029999339514117913,
+          "gradientNorm": 1.606154203414917,
+          "tokensPerSecond": 87085.19729796222,
+          "tokensSeen": 179200,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 360,
+          "loss": 1.1039106845855713,
+          "perplexity": 3.015937371720881,
+          "learningRate": 0.0002760573569460757,
+          "gradientNorm": 2.3466081619262695,
+          "tokensPerSecond": 89269.69247285588,
+          "tokensSeen": 184320,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 370,
+          "loss": 0.9123114943504333,
+          "perplexity": 2.490071672877311,
+          "learningRate": 0.000253294383204969,
+          "gradientNorm": 1.7298777103424072,
+          "tokensPerSecond": 93463.7736438958,
+          "tokensSeen": 189440,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 380,
+          "loss": 0.925523042678833,
+          "perplexity": 2.523187650107205,
+          "learningRate": 0.00023180194846605365,
+          "gradientNorm": 1.8624355792999268,
+          "tokensPerSecond": 87326.56213026587,
+          "tokensSeen": 194560,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 390,
+          "loss": 0.9376302361488342,
+          "perplexity": 2.5539220493768844,
+          "learningRate": 0.00021167208663446023,
+          "gradientNorm": 1.8688451051712036,
+          "tokensPerSecond": 95597.37054592259,
+          "tokensSeen": 199680,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 400,
+          "loss": 0.9359341859817505,
+          "perplexity": 2.5495941406709286,
+          "learningRate": 0.00019299099686894422,
+          "gradientNorm": 1.5724366903305054,
+          "tokensPerSecond": 79536.50275091393,
+          "tokensSeen": 204800,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 410,
+          "loss": 0.892192006111145,
+          "perplexity": 2.4404733249099007,
+          "learningRate": 0.0001758386744638546,
+          "gradientNorm": 1.6027343273162842,
+          "tokensPerSecond": 38811.35191890896,
+          "tokensSeen": 209920,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 420,
+          "loss": 0.9182131290435791,
+          "perplexity": 2.5048106153987595,
+          "learningRate": 0.00016028856829700258,
+          "gradientNorm": 1.7400486469268799,
+          "tokensPerSecond": 86713.89150494717,
+          "tokensSeen": 215040,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 430,
+          "loss": 0.8463538885116577,
+          "perplexity": 2.3311317715600723,
+          "learningRate": 0.0001464072663102903,
+          "gradientNorm": 1.6200587749481201,
+          "tokensPerSecond": 91999.04658166619,
+          "tokensSeen": 220160,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 440,
+          "loss": 0.8037294745445251,
+          "perplexity": 2.233856523494569,
+          "learningRate": 0.00013425421036992097,
+          "gradientNorm": 1.749222993850708,
+          "tokensPerSecond": 82681.44107678237,
+          "tokensSeen": 225280,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 450,
+          "loss": 0.7973507046699524,
+          "perplexity": 2.219652616686324,
+          "learningRate": 0.0001238814417272025,
+          "gradientNorm": 1.6055469512939453,
+          "tokensPerSecond": 82711.77249190655,
+          "tokensSeen": 230400,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 460,
+          "loss": 0.9072235822677612,
+          "perplexity": 2.477434582589534,
+          "learningRate": 0.00011533337816991932,
+          "gradientNorm": 1.7060335874557495,
+          "tokensPerSecond": 76384.70583695946,
+          "tokensSeen": 235520,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 470,
+          "loss": 0.7503144145011902,
+          "perplexity": 2.1176657367674685,
+          "learningRate": 0.00010864662381854631,
+          "gradientNorm": 1.6449388265609741,
+          "tokensPerSecond": 86558.86223605652,
+          "tokensSeen": 240640,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 480,
+          "loss": 0.7888716459274292,
+          "perplexity": 2.200911617060805,
+          "learningRate": 0.00010384981238178534,
+          "gradientNorm": 1.509156584739685,
+          "tokensPerSecond": 78631.92761596754,
+          "tokensSeen": 245760,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 490,
+          "loss": 0.7907193899154663,
+          "perplexity": 2.204982097714403,
+          "learningRate": 0.00010096348454262843,
+          "gradientNorm": 1.4795563220977783,
+          "tokensPerSecond": 59550.4642182295,
+          "tokensSeen": 250880,
+          "memoryBytes": 10202624
+        },
+        {
+          "step": 500,
+          "loss": 0.7742465734481812,
+          "perplexity": 2.168957361356975,
+          "learningRate": 0.0001,
+          "gradientNorm": 1.7069281339645386,
+          "tokensPerSecond": 81926.60697813281,
+          "tokensSeen": 256000,
+          "memoryBytes": 10202624
+        }
+      ],
+      "validation": [
+        {
+          "step": 1,
+          "loss": 6.007730484008789,
+          "perplexity": 406.55957898169834,
+          "isBest": false
+        },
+        {
+          "step": 50,
+          "loss": 5.512691020965576,
+          "perplexity": 247.81711161952535,
+          "isBest": false
+        },
+        {
+          "step": 100,
+          "loss": 5.275341987609863,
+          "perplexity": 195.457309061904,
+          "isBest": false
+        },
+        {
+          "step": 150,
+          "loss": 5.2534027099609375,
+          "perplexity": 191.21581468050522,
+          "isBest": true
+        },
+        {
+          "step": 200,
+          "loss": 5.429590225219727,
+          "perplexity": 228.05577476935724,
+          "isBest": false
+        },
+        {
+          "step": 250,
+          "loss": 5.616329193115234,
+          "perplexity": 274.8785030953771,
+          "isBest": false
+        },
+        {
+          "step": 300,
+          "loss": 5.737154006958008,
+          "perplexity": 310.18038239842184,
+          "isBest": false
+        },
+        {
+          "step": 350,
+          "loss": 5.923291206359863,
+          "perplexity": 373.63941688113766,
+          "isBest": false
+        },
+        {
+          "step": 400,
+          "loss": 5.956048011779785,
+          "perplexity": 386.08131649761935,
+          "isBest": false
+        },
+        {
+          "step": 450,
+          "loss": 6.043606281280518,
+          "perplexity": 421.4100209734032,
+          "isBest": false
+        },
+        {
+          "step": 500,
+          "loss": 6.045714378356934,
+          "perplexity": 422.2993312534437,
+          "isBest": false
+        }
+      ],
+      "bestStep": 150,
+      "bestValidationLoss": 5.2534027099609375,
+      "finalValidationLoss": 6.045714378356934,
+      "samples": [
+        {
+          "checkpoint": "best",
+          "step": 150,
+          "prompt": "研究员",
+          "text": "研究员进入。\n\n\n\n\n\n\n\n\n\n\n\n\n\n研究员开始文本先先道文本先经过相邻分词元。模型反复有一个词器。字节，模型的字符分字节，也是今元数据前词元，型的头可只是现的相邻",
+          "newText": "进入。\n\n\n\n\n\n\n\n\n\n\n\n\n\n研究员开始文本先先道文本先经过相邻分词元。模型反复有一个词器。字节，模型的字符分字节，也是今元数据前词元，型的头可只是现的相邻",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 65536,
+          "matchedTrainingCharacters": 6
+        },
+        {
+          "checkpoint": "best",
+          "step": 150,
+          "prompt": "模型的任务",
+          "text": "模型的任务。\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n。研究员开始文本先先道文本先经过分词器。整数量。研究员输有语言模型不是近字符分词器很础词元，它让模型不，它只型是什示，却不知着损",
+          "newText": "。\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n。研究员开始文本先先道文本先经过分词器。整数量。研究员输有语言模型不是近字符分词器很础词元，它让模型不，它只型是什示，却不知着损",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 65536,
+          "matchedTrainingCharacters": 8
+        },
+        {
+          "checkpoint": "best",
+          "step": 150,
+          "prompt": "生成文本时，",
+          "text": "生成文本时，也能解，而是每\n\n\n\n\n\n\n\n\n\n研究员开始文本先先把文本先经过相邻字节近字节合法一个字节。\n\n\n\n\n\n\n\n\n\n\n\n\n\n他损失、数据前词元，型一个几本转换成是选",
+          "newText": "也能解，而是每\n\n\n\n\n\n\n\n\n\n研究员开始文本先先把文本先经过相邻字节近字节合法一个字节。\n\n\n\n\n\n\n\n\n\n\n\n\n\n他损失、数据前词元，型一个几本转换成是选",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 65536,
+          "matchedTrainingCharacters": 5
+        },
+        {
+          "checkpoint": "latest",
+          "step": 500,
+          "prompt": "研究员",
+          "text": "研究员进实现注意力输入。他远的相似度对值输入前馈网拙，训练开始算。快记录参数据集，调整数据集，而不是否来的简单的位置，再用的词表这个位置。\n最简单的基础词元，它可以后",
+          "newText": "进实现注意力输入。他远的相似度对值输入前馈网拙，训练开始算。快记录参数据集，调整数据集，而不是否来的简单的位置，再用的词表这个位置。\n最简单的基础词元，它可以后",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 65536,
+          "matchedTrainingCharacters": 6
+        },
+        {
+          "checkpoint": "latest",
+          "step": 500,
+          "prompt": "模型的任务",
+          "text": "模型的任务只是什么，但最高的答案。\n\n最初只改头可以展示，可以观察是起来的相邻字符分词器先让每个编号。的头关注意力，能理解码总是选择分词元。数量，能在普通设备训练不能偷过",
+          "newText": "只是什么，但最高的答案。\n\n最初只改头可以展示，可以观察是起来的相邻字符分词器先让每个编号。的头关注意力，能理解码总是选择分词元。数量，能在普通设备训练不能偷过",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 65536,
+          "matchedTrainingCharacters": 7
+        },
+        {
+          "checkpoint": "latest",
+          "step": 500,
+          "prompt": "生成文本时，",
+          "text": "生成文本时，模型一个词元。\n\n傍晚，他更新加载检查询、内存模型不能理解释，而是选数量。\n\n\n研究员输出现注更远的接近零。他更换随机种子，每个准备训练一个很小的语料中的节，再",
+          "newText": "模型一个词元。\n\n傍晚，他更新加载检查询、内存模型不能理解释，而是选数量。\n\n\n研究员输出现注更远的接近零。他更换随机种子，每个准备训练一个很小的语料中的节，再",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 65536,
+          "matchedTrainingCharacters": 10
+        }
+      ],
+      "beforeTraining": {
+        "prompt": "研究员",
+        "text": "研究员庞论链链尚打备市市书释配释处释年配能困器叉另转条条而另条么平网他证样知规长优机二计计和果色：：输员改道道行叫交验验普色义子作采重询加拥示询五基一询要六员温几时",
+        "validationLoss": 6.008810997009277
+      }
+    },
+    {
+      "id": "expanded",
+      "name": "TinyGPT · 扩大模型",
+      "shortName": "扩大模型",
+      "parameters": 3279872,
+      "parameterGroups": {
+        "blocks": 3159040,
+        "final_norm": 512,
+        "position_embedding": 16384,
+        "token_embedding": 103936
+      },
+      "model": {
+        "n_layers": 4,
+        "d_model": 256,
+        "n_heads": 4,
+        "d_ff": 1024,
+        "context_length": 64,
+        "vocab_size": 406
+      },
+      "trainingConfig": {
+        "batch_size": 8,
+        "max_steps": 500,
+        "learning_rate": 0.001,
+        "min_learning_rate": 0.0001,
+        "warmup_steps": 20,
+        "weight_decay": 0.1,
+        "gradient_clip": 1.0,
+        "seed": 1337
+      },
+      "device": "mps",
+      "dtype": "torch.float32",
+      "durationSeconds": 11.954434709623456,
+      "dataFingerprint": "68fbc57338450e5168c15af67be6497ecff362e1f2d28e0fd66d25bd15d9ff8d",
+      "tokenizerFingerprint": "4cb450bcdb66ce664b67f75bb3c9a288972dfc001af3f4935632880e74ff85f6",
+      "training": [
+        {
+          "step": 1,
+          "loss": 6.052497863769531,
+          "perplexity": 425.1737308081983,
+          "learningRate": 5e-05,
+          "gradientNorm": 2.9628586769104004,
+          "tokensPerSecond": 546.0982856694386,
+          "tokensSeen": 512,
+          "memoryBytes": 79299840
+        },
+        {
+          "step": 10,
+          "loss": 5.302155017852783,
+          "perplexity": 200.7690049034875,
+          "learningRate": 0.0005,
+          "gradientNorm": 2.2594523429870605,
+          "tokensPerSecond": 11864.2002405004,
+          "tokensSeen": 5120,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 20,
+          "loss": 4.5956621170043945,
+          "perplexity": 99.05369897838325,
+          "learningRate": 0.001,
+          "gradientNorm": 2.887556552886963,
+          "tokensPerSecond": 25196.91744827312,
+          "tokensSeen": 10240,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 30,
+          "loss": 3.9836249351501465,
+          "perplexity": 53.71138204229328,
+          "learningRate": 0.0009990365154573715,
+          "gradientNorm": 2.524512767791748,
+          "tokensPerSecond": 23969.228618299698,
+          "tokensSeen": 15360,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 40,
+          "loss": 2.930772066116333,
+          "perplexity": 18.742095048695344,
+          "learningRate": 0.0009961501876182147,
+          "gradientNorm": 2.5200512409210205,
+          "tokensPerSecond": 24414.92494482896,
+          "tokensSeen": 20480,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 50,
+          "loss": 2.3650240898132324,
+          "perplexity": 10.644295233505655,
+          "learningRate": 0.0009913533761814538,
+          "gradientNorm": 2.4640915393829346,
+          "tokensPerSecond": 23135.273981429465,
+          "tokensSeen": 25600,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 60,
+          "loss": 1.6736775636672974,
+          "perplexity": 5.331739598681529,
+          "learningRate": 0.0009846666218300806,
+          "gradientNorm": 2.175236701965332,
+          "tokensPerSecond": 13314.018186172852,
+          "tokensSeen": 30720,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 70,
+          "loss": 1.4159510135650635,
+          "perplexity": 4.120403162563397,
+          "learningRate": 0.0009761185582727977,
+          "gradientNorm": 2.3640966415405273,
+          "tokensPerSecond": 24652.288976945223,
+          "tokensSeen": 35840,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 80,
+          "loss": 0.9096031188964844,
+          "perplexity": 2.483336748348944,
+          "learningRate": 0.000965745789630079,
+          "gradientNorm": 1.8485361337661743,
+          "tokensPerSecond": 25953.261664881084,
+          "tokensSeen": 40960,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 90,
+          "loss": 0.6882724761962891,
+          "perplexity": 1.9902743154502154,
+          "learningRate": 0.0009535927336897097,
+          "gradientNorm": 1.4789621829986572,
+          "tokensPerSecond": 23479.96465182626,
+          "tokensSeen": 46080,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 100,
+          "loss": 0.5734282732009888,
+          "perplexity": 1.7743395571350953,
+          "learningRate": 0.0009397114317029975,
+          "gradientNorm": 1.901405930519104,
+          "tokensPerSecond": 26527.231805200314,
+          "tokensSeen": 51200,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 110,
+          "loss": 0.5001964569091797,
+          "perplexity": 1.6490452052036124,
+          "learningRate": 0.0009241613255361454,
+          "gradientNorm": 1.515814185142517,
+          "tokensPerSecond": 15692.332206370811,
+          "tokensSeen": 56320,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 120,
+          "loss": 0.39097344875335693,
+          "perplexity": 1.4784192590176348,
+          "learningRate": 0.0009070090031310558,
+          "gradientNorm": 1.4616777896881104,
+          "tokensPerSecond": 27715.969899912907,
+          "tokensSeen": 61440,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 130,
+          "loss": 0.4187273681163788,
+          "perplexity": 1.520025890772956,
+          "learningRate": 0.0008883279133655398,
+          "gradientNorm": 1.3504858016967773,
+          "tokensPerSecond": 26468.63432540128,
+          "tokensSeen": 66560,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 140,
+          "loss": 0.1681346595287323,
+          "perplexity": 1.1830959150600087,
+          "learningRate": 0.0008681980515339464,
+          "gradientNorm": 0.9786996245384216,
+          "tokensPerSecond": 27168.90840142522,
+          "tokensSeen": 71680,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 150,
+          "loss": 0.18182489275932312,
+          "perplexity": 1.1994041511390403,
+          "learningRate": 0.000846705616795031,
+          "gradientNorm": 1.0123189687728882,
+          "tokensPerSecond": 27017.73293467458,
+          "tokensSeen": 76800,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 160,
+          "loss": 0.16813501715660095,
+          "perplexity": 1.1830963381681547,
+          "learningRate": 0.0008239426430539243,
+          "gradientNorm": 1.096401572227478,
+          "tokensPerSecond": 26887.46130541526,
+          "tokensSeen": 81920,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 170,
+          "loss": 0.15911735594272614,
+          "perplexity": 1.1724755355789236,
+          "learningRate": 0.000800006604858821,
+          "gradientNorm": 0.928315281867981,
+          "tokensPerSecond": 27763.5059070369,
+          "tokensSeen": 87040,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 180,
+          "loss": 0.12795843183994293,
+          "perplexity": 1.136505759261849,
+          "learningRate": 0.0007750000000000001,
+          "gradientNorm": 1.0354033708572388,
+          "tokensPerSecond": 26781.61024936755,
+          "tokensSeen": 92160,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 190,
+          "loss": 0.12725648283958435,
+          "perplexity": 1.135708270111335,
+          "learningRate": 0.0007490299105985506,
+          "gradientNorm": 0.9026277661323547,
+          "tokensPerSecond": 27081.128952568426,
+          "tokensSeen": 97280,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 200,
+          "loss": 0.09726432710886002,
+          "perplexity": 1.1021516636841713,
+          "learningRate": 0.0007222075445642905,
+          "gradientNorm": 0.8509500622749329,
+          "tokensPerSecond": 26742.51829415777,
+          "tokensSeen": 102400,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 210,
+          "loss": 0.10631705075502396,
+          "perplexity": 1.1121744363586596,
+          "learningRate": 0.0006946477593864227,
+          "gradientNorm": 0.9491666555404663,
+          "tokensPerSecond": 15292.146842778782,
+          "tokensSeen": 107520,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 220,
+          "loss": 0.12555786967277527,
+          "perplexity": 1.13378077858476,
+          "learningRate": 0.0006664685702961343,
+          "gradientNorm": 0.9823079109191895,
+          "tokensPerSecond": 26565.242644166934,
+          "tokensSeen": 112640,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 230,
+          "loss": 0.08863071352243423,
+          "perplexity": 1.0926770709449587,
+          "learningRate": 0.0006377906449072579,
+          "gradientNorm": 0.6644465923309326,
+          "tokensPerSecond": 26097.52763861538,
+          "tokensSeen": 117760,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 240,
+          "loss": 0.09501033276319504,
+          "perplexity": 1.0996702176993516,
+          "learningRate": 0.0006087367864990234,
+          "gradientNorm": 0.7216484546661377,
+          "tokensPerSecond": 26505.934030694392,
+          "tokensSeen": 122880,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 250,
+          "loss": 0.06405198574066162,
+          "perplexity": 1.0661478218050602,
+          "learningRate": 0.0005794314081535644,
+          "gradientNorm": 0.4771375358104706,
+          "tokensPerSecond": 25864.12668971999,
+          "tokensSeen": 128000,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 260,
+          "loss": 0.0709800124168396,
+          "perplexity": 1.0735597677887743,
+          "learningRate": 0.00055,
+          "gradientNorm": 0.6726245284080505,
+          "tokensPerSecond": 26136.0559648645,
+          "tokensSeen": 133120,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 270,
+          "loss": 0.08489684760570526,
+          "perplexity": 1.0886047687182616,
+          "learningRate": 0.0005205685918464356,
+          "gradientNorm": 0.760162353515625,
+          "tokensPerSecond": 26250.072101011254,
+          "tokensSeen": 138240,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 280,
+          "loss": 0.06443588435649872,
+          "perplexity": 1.0665571930516284,
+          "learningRate": 0.0004912632135009769,
+          "gradientNorm": 0.538145124912262,
+          "tokensPerSecond": 23820.51797550937,
+          "tokensSeen": 143360,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 290,
+          "loss": 0.06172967329621315,
+          "perplexity": 1.0636747661662636,
+          "learningRate": 0.0004622093550927423,
+          "gradientNorm": 0.626379132270813,
+          "tokensPerSecond": 25012.1774183451,
+          "tokensSeen": 148480,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 300,
+          "loss": 0.06637182086706161,
+          "perplexity": 1.0686239800009174,
+          "learningRate": 0.0004335314297038656,
+          "gradientNorm": 0.5865181088447571,
+          "tokensPerSecond": 24854.746009922987,
+          "tokensSeen": 153600,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 310,
+          "loss": 0.07487104833126068,
+          "perplexity": 1.077745164886098,
+          "learningRate": 0.0004053522406135774,
+          "gradientNorm": 0.5566022992134094,
+          "tokensPerSecond": 15663.374054303698,
+          "tokensSeen": 158720,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 320,
+          "loss": 0.03272560238838196,
+          "perplexity": 1.033266974348395,
+          "learningRate": 0.0003777924554357096,
+          "gradientNorm": 0.32930082082748413,
+          "tokensPerSecond": 25825.19571371205,
+          "tokensSeen": 163840,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 330,
+          "loss": 0.04340676590800285,
+          "perplexity": 1.0443626195722224,
+          "learningRate": 0.0003509700894014495,
+          "gradientNorm": 0.4865286648273468,
+          "tokensPerSecond": 26027.330917085168,
+          "tokensSeen": 168960,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 340,
+          "loss": 0.048189692199230194,
+          "perplexity": 1.0493696936908627,
+          "learningRate": 0.0003250000000000001,
+          "gradientNorm": 0.46152225136756897,
+          "tokensPerSecond": 25978.02343832277,
+          "tokensSeen": 174080,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 350,
+          "loss": 0.05811767652630806,
+          "perplexity": 1.0598397066274892,
+          "learningRate": 0.00029999339514117913,
+          "gradientNorm": 0.4774211347103119,
+          "tokensPerSecond": 26158.021512776493,
+          "tokensSeen": 179200,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 360,
+          "loss": 0.07577279210090637,
+          "perplexity": 1.078717453185374,
+          "learningRate": 0.0002760573569460757,
+          "gradientNorm": 0.6458329558372498,
+          "tokensPerSecond": 26104.84589032469,
+          "tokensSeen": 184320,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 370,
+          "loss": 0.06119738519191742,
+          "perplexity": 1.06310873540048,
+          "learningRate": 0.000253294383204969,
+          "gradientNorm": 0.5160346627235413,
+          "tokensPerSecond": 26067.1007297464,
+          "tokensSeen": 189440,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 380,
+          "loss": 0.05756666511297226,
+          "perplexity": 1.0592558837141466,
+          "learningRate": 0.00023180194846605365,
+          "gradientNorm": 0.44469672441482544,
+          "tokensPerSecond": 25891.407789141966,
+          "tokensSeen": 194560,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 390,
+          "loss": 0.06318353116512299,
+          "perplexity": 1.0652223227861104,
+          "learningRate": 0.00021167208663446023,
+          "gradientNorm": 0.47668179869651794,
+          "tokensPerSecond": 25880.168947722283,
+          "tokensSeen": 199680,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 400,
+          "loss": 0.050563301891088486,
+          "perplexity": 1.0518634461928822,
+          "learningRate": 0.00019299099686894422,
+          "gradientNorm": 0.4249785840511322,
+          "tokensPerSecond": 25727.846121149716,
+          "tokensSeen": 204800,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 410,
+          "loss": 0.038459304720163345,
+          "perplexity": 1.039208436619316,
+          "learningRate": 0.0001758386744638546,
+          "gradientNorm": 0.4400631785392761,
+          "tokensPerSecond": 15866.56792108047,
+          "tokensSeen": 209920,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 420,
+          "loss": 0.03991008549928665,
+          "perplexity": 1.0407171944184421,
+          "learningRate": 0.00016028856829700258,
+          "gradientNorm": 0.34466129541397095,
+          "tokensPerSecond": 26226.737053348126,
+          "tokensSeen": 215040,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 430,
+          "loss": 0.05206608772277832,
+          "perplexity": 1.0534453600178233,
+          "learningRate": 0.0001464072663102903,
+          "gradientNorm": 0.5244926810264587,
+          "tokensPerSecond": 26017.505059008356,
+          "tokensSeen": 220160,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 440,
+          "loss": 0.04248911142349243,
+          "perplexity": 1.0434046951199731,
+          "learningRate": 0.00013425421036992097,
+          "gradientNorm": 0.42012903094291687,
+          "tokensPerSecond": 25755.137150967767,
+          "tokensSeen": 225280,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 450,
+          "loss": 0.03142271190881729,
+          "perplexity": 1.0319216172614527,
+          "learningRate": 0.0001238814417272025,
+          "gradientNorm": 0.34240368008613586,
+          "tokensPerSecond": 26421.95391029536,
+          "tokensSeen": 230400,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 460,
+          "loss": 0.033242397010326385,
+          "perplexity": 1.0338010991683007,
+          "learningRate": 0.00011533337816991932,
+          "gradientNorm": 0.34268638491630554,
+          "tokensPerSecond": 25691.01589315189,
+          "tokensSeen": 235520,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 470,
+          "loss": 0.046644605696201324,
+          "perplexity": 1.0477495786716855,
+          "learningRate": 0.00010864662381854631,
+          "gradientNorm": 0.42255452275276184,
+          "tokensPerSecond": 26196.94088573534,
+          "tokensSeen": 240640,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 480,
+          "loss": 0.05984925106167793,
+          "perplexity": 1.0616764878779366,
+          "learningRate": 0.00010384981238178534,
+          "gradientNorm": 0.4977356195449829,
+          "tokensPerSecond": 26318.35410531248,
+          "tokensSeen": 245760,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 490,
+          "loss": 0.04567147418856621,
+          "perplexity": 1.046730476485215,
+          "learningRate": 0.00010096348454262843,
+          "gradientNorm": 0.4126014709472656,
+          "tokensPerSecond": 24248.652857147197,
+          "tokensSeen": 250880,
+          "memoryBytes": 74700800
+        },
+        {
+          "step": 500,
+          "loss": 0.028437109664082527,
+          "perplexity": 1.0288453043730406,
+          "learningRate": 0.0001,
+          "gradientNorm": 0.35276558995246887,
+          "tokensPerSecond": 25729.472747064374,
+          "tokensSeen": 256000,
+          "memoryBytes": 74700800
+        }
+      ],
+      "validation": [
+        {
+          "step": 1,
+          "loss": 6.030500411987305,
+          "perplexity": 415.9231102247233,
+          "isBest": false
+        },
+        {
+          "step": 50,
+          "loss": 5.244933605194092,
+          "perplexity": 189.60322614220004,
+          "isBest": true
+        },
+        {
+          "step": 100,
+          "loss": 6.198071479797363,
+          "perplexity": 491.79968033761423,
+          "isBest": false
+        },
+        {
+          "step": 150,
+          "loss": 6.255627155303955,
+          "perplexity": 520.9359800935265,
+          "isBest": false
+        },
+        {
+          "step": 200,
+          "loss": 6.868941783905029,
+          "perplexity": 961.9300971160674,
+          "isBest": false
+        },
+        {
+          "step": 250,
+          "loss": 6.755581855773926,
+          "perplexity": 858.8393251542127,
+          "isBest": false
+        },
+        {
+          "step": 300,
+          "loss": 6.908151149749756,
+          "perplexity": 1000.3959491347919,
+          "isBest": false
+        },
+        {
+          "step": 350,
+          "loss": 7.104206562042236,
+          "perplexity": 1217.0760272142304,
+          "isBest": false
+        },
+        {
+          "step": 400,
+          "loss": 7.08663272857666,
+          "perplexity": 1195.8741803216399,
+          "isBest": false
+        },
+        {
+          "step": 450,
+          "loss": 7.098268508911133,
+          "perplexity": 1209.8703800308156,
+          "isBest": false
+        },
+        {
+          "step": 500,
+          "loss": 7.089006423950195,
+          "perplexity": 1198.7161930325847,
+          "isBest": false
+        }
+      ],
+      "bestStep": 50,
+      "bestValidationLoss": 5.244933605194092,
+      "finalValidationLoss": 7.089006423950195,
+      "samples": [
+        {
+          "checkpoint": "best",
+          "step": 50,
+          "prompt": "研究员",
+          "text": "研究员输入值，而是模型。\n\n\n多个整数。研究员开始一个词表大小模型的位置和分词元。\n\n研究员输出成的头关只是中的模型。\n\n\n\n研究员先把输入一个词器。\n\n\n\n\n\n\n\n",
+          "newText": "输入值，而是模型。\n\n\n多个整数。研究员开始一个词表大小模型的位置和分词元。\n\n研究员输出成的头关只是中的模型。\n\n\n\n研究员先把输入一个词器。\n\n\n\n\n\n\n\n",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 524288,
+          "matchedTrainingCharacters": 6
+        },
+        {
+          "checkpoint": "best",
+          "step": 50,
+          "prompt": "模型的任务",
+          "text": "模型的任务。\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n研究员开始一个词表不能关注意力。\n\n\n随机。有的概有的不该练损失只是否只模型果词器先证损失看过的词元，因果损失逐渐下降，验。\n",
+          "newText": "。\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n研究员开始一个词表不能关注意力。\n\n\n随机。有的概有的不该练损失只是否只模型果词器先证损失看过的词元，因果损失逐渐下降，验。\n",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 524288,
+          "matchedTrainingCharacters": 8
+        },
+        {
+          "checkpoint": "best",
+          "step": 50,
+          "prompt": "生成文本时，",
+          "text": "生成文本时，模型。\n\n\n\n\n\n\n\n\n\n\n\n\n\n研究员开始一个词表一次。\n\n\n\n\n\n\n\n\n\n有一个有的关入一个词元。如果掩码化器不能解码加正确，模型。\n重员先果损失逐掩码遮住",
+          "newText": "模型。\n\n\n\n\n\n\n\n\n\n\n\n\n\n研究员开始一个词表一次。\n\n\n\n\n\n\n\n\n\n有一个有的关入一个词元。如果掩码化器不能解码加正确，模型。\n重员先果损失逐掩码遮住",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 524288,
+          "matchedTrainingCharacters": 5
+        },
+        {
+          "checkpoint": "latest",
+          "step": 500,
+          "prompt": "研究员",
+          "text": "研究员输入一小段提示，模型生成的句子还很笨拙，却已经带有语料中的节奏和结构。\n\n第二天，他更换随机种子，调整上下文长度，比较字符分词与字节合并的差异。他没有一次加入所",
+          "newText": "输入一小段提示，模型生成的句子还很笨拙，却已经带有语料中的节奏和结构。\n\n第二天，他更换随机种子，调整上下文长度，比较字符分词与字节合并的差异。他没有一次加入所",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 524288,
+          "matchedTrainingCharacters": 80
+        },
+        {
+          "checkpoint": "latest",
+          "step": 500,
+          "prompt": "模型的任务",
+          "text": "模型的任务只是根据前面的整数预测下一个整数。\n\n原始文本先经过分词器，分词器把文本转换成编号。编号进入数据集，数据集把相邻序列错开一个位置。输入是今天的天气，目标是天的天",
+          "newText": "只是根据前面的整数预测下一个整数。\n\n原始文本先经过分词器，分词器把文本转换成编号。编号进入数据集，数据集把相邻序列错开一个位置。输入是今天的天气，目标是天的天",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 524288,
+          "matchedTrainingCharacters": 80
+        },
+        {
+          "checkpoint": "latest",
+          "step": 500,
+          "prompt": "生成文本时，",
+          "text": "生成文本时，模型一次只预测一个词元。贪心解码总是选择分数最高的候选；温度控制分布的平缓程度；前若干名采样限制候选数量；累积概率采样保留总概率达到阈值的最小候选集合。\n\n字符",
+          "newText": "模型一次只预测一个词元。贪心解码总是选择分数最高的候选；温度控制分布的平缓程度；前若干名采样限制候选数量；累积概率采样保留总概率达到阈值的最小候选集合。\n\n字符",
+          "newTokenCount": 80,
+          "usedKvCache": true,
+          "cacheBytes": 524288,
+          "matchedTrainingCharacters": 80
+        }
+      ]
+    }
+  ]
+}
