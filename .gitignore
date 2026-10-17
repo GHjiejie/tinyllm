@@ -20,8 +20,26 @@ artifacts/
 checkpoints/
 logs/
 
-# User corpora can be large or sensitive. Keep documentation and the bundled
-# public-domain-style sample only.
+# User corpora can be large or sensitive. Track only documentation and the
+# explicitly listed small synthetic fixtures below.
 data/*
 !data/README.md
 !data/sample.txt
+!data/short-qa/
+data/short-qa/*
+!data/short-qa/train.jsonl
+!data/short-qa/validation.jsonl
+!data/short-qa/probes.jsonl
+!data/short-qa/README.md
+!data/short-qa-v2/
+data/short-qa-v2/*
+!data/short-qa-v2/train.jsonl
+!data/short-qa-v2/validation.jsonl
+!data/short-qa-v2/test.jsonl
+!data/short-qa-v2/test-manifest.json
+!data/short-qa-v2/README.md
+!data/short-qa-v3/
+data/short-qa-v3/*
+!data/short-qa-v3/train.jsonl
+!data/short-qa-v3/validation.jsonl
+!data/short-qa-v3/README.md

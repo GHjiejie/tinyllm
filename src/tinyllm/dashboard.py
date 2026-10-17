@@ -22,6 +22,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from tinyllm.lifecycle import (
+    LifecycleError,
+    chat_from_registry,
+    collect_lifecycle,
+)
+from tinyllm.model_trace import trace_from_registry
+from tinyllm.training_trace import training_trace_from_registry
+
 ROOT = Path(__file__).resolve().parents[2]
 ACTIVE = {"preparing", "running", "stopping"}
 TERMINAL = {"completed", "stopped", "failed"}
@@ -802,6 +810,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
             manager = self.server.manager
             if method == "GET" and path == "/api/health":
                 self._json(200, manager.health())
+                return
+            if method == "GET" and path == "/api/lifecycle":
+                self._json(200, collect_lifecycle(ROOT))
+                return
+            if method == "POST" and path == "/api/lifecycle/chat":
+                try:
+                    result = chat_from_registry(ROOT, self._body())
+                except LifecycleError as exc:
+                    raise APIError(exc.status, str(exc)) from exc
+                self._json(200, result)
+                return
+            if method == "POST" and path == "/api/training-trace":
+                try:
+                    result = training_trace_from_registry(ROOT, self._body())
+                except LifecycleError as exc:
+                    raise APIError(exc.status, str(exc)) from exc
+                self._json(200, result)
+                return
+            if method == "POST" and path == "/api/model-trace":
+                try:
+                    result = trace_from_registry(ROOT, self._body())
+                except LifecycleError as exc:
+                    raise APIError(exc.status, str(exc)) from exc
+                self._json(200, result)
                 return
             if path == "/api/runs":
                 if method == "GET":

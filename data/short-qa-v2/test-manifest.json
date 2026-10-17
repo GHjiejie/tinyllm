@@ -1,0 +1,1491 @@
+{
+  "schema_version": 1,
+  "frozen_at": "2026-10-18T02:34:10+08:00",
+  "timezone": "Asia/Shanghai",
+  "purpose": "independent_final_test",
+  "test_used_for_training_or_selection": false,
+  "usage_declaration": {
+    "never_used_for_training": true,
+    "never_used_for_development_validation": true,
+    "never_used_for_checkpoint_selection": true,
+    "freeze_policy": "Final test only after selecting the model. Never change questions, answers, or accepted alternatives in response to scores.",
+    "independence": "Authored without reading v2 train/validation data or their generators. Previous public failure categories and tokenizer coverage were the only model information used. No model inference was run before freezing.",
+    "generalization_scope": "Unseen question wording and combinations; does not establish strictly unseen knowledge or disjoint semantic templates."
+  },
+  "test_file": "test.jsonl",
+  "test_sha256": "b8d196fb8a1e253558afb072b780796a927d342a8ca2b7b8decf105e5cb08971",
+  "sample_count": 120,
+  "category_counts": {
+    "greeting_politeness_identity": 12,
+    "daily_relevance": 12,
+    "common_knowledge": 12,
+    "word_relations": 12,
+    "strict_instruction": 12,
+    "entity_extraction": 12,
+    "negation_relations": 12,
+    "arithmetic": 12,
+    "ordering": 12,
+    "capability_boundary": 12
+  },
+  "template_version": "tinyllm-short-qa-v1",
+  "template": "問：{user}\n答：{assistant}",
+  "context_length": 64,
+  "length_includes": "BOS + complete formatted question/answer + EOS",
+  "max_complete_example_tokens": 32,
+  "tokenizer_path": "artifacts/live-runs/run-7b2cf310a73a/tokenizer.json",
+  "tokenizer_sha256": "3e9cb8a9ef974591b2675006bd6e641b5fe7e3d3590ecf763c12e1859e3168b6",
+  "unknown_character_count": 0,
+  "legacy_exact_question_overlap_count": 0,
+  "legacy_normalized_question_overlap_count": 0,
+  "unique_question_count": 120,
+  "unique_id_count": 120,
+  "scoring": {
+    "normalization": "NFKC + strip + remove trailing Chinese/ASCII full stops",
+    "normalization_algorithm": "unicodedata.normalize('NFKC', text).strip().rstrip('。.')",
+    "accepted_answers_frozen": true,
+    "substring_matching": false,
+    "strict_instruction_rule": "exact_raw: compare output to an accepted answer byte-for-byte after Unicode decoding; no whitespace or punctuation removal.",
+    "exact_normalized_rule": "Normalize prediction and accepted answers, then compare full strings for equality. No substring or token-overlap scoring.",
+    "manual_semantic_rule": "Automatically report accepted-answer matches as conservative only. Other semantically valid social responses require separately labeled human evaluation with the per-sample criterion.",
+    "nontermination_rule": "Report EOS termination separately; do not silently remove repetition, unrelated explanations, or extra assistant/user turns."
+  },
+  "samples": [
+    {
+      "id": "test-v2-greeting_politeness_identity-01",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "7574f3346e2cd9dbf3ecdb77ae0dc2252bbebd6666bbeb837825660eb33e4ff8",
+      "reference_answer": "早安。",
+      "accepted_answers": [
+        "早安。",
+        "早安",
+        "你早",
+        "早上好",
+        "早上好。"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-02",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "b75b6e0f6979e44f78901276157ff4cd901881151eeb7f81b6ba1c6992455e31",
+      "reference_answer": "晚安。",
+      "accepted_answers": [
+        "晚安。",
+        "晚安",
+        "祝你好夢",
+        "祝你好夢。"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-03",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "406e9970f05ae66d7769cfe5b22faaa3a3190ca27d25797eb8c4ce7562737490",
+      "reference_answer": "不客气。",
+      "accepted_answers": [
+        "不客气。",
+        "不用謝。",
+        "不用謝",
+        "不客气"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-04",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "e996624591d36a26cced4fdcdf6ec8fc74c0c059b1903936435362944b768bcf",
+      "reference_answer": "再見。",
+      "accepted_answers": [
+        "再見。",
+        "再見",
+        "下回再聊。",
+        "下回再聊"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-05",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "155ac7562f8cdc1b83e50929e0b40a128050d7b672ad633cd4dc45d01673da90",
+      "reference_answer": "沒關系。",
+      "accepted_answers": [
+        "沒關系。",
+        "沒關系",
+        "不要緊。",
+        "不要緊"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-06",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "498f2f20106c426d4a1eeae0e3c9922547c4931421bce0ade3475ad014d75f5d",
+      "reference_answer": "模型。",
+      "accepted_answers": [
+        "模型。",
+        "模型",
+        "我是模型。",
+        "我是模型"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-07",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "42f349c1ccd0b6295a248a7021454d9724710494c1bb29e1e22dfd8033a4385f",
+      "reference_answer": "是。",
+      "accepted_answers": [
+        "是。",
+        "是",
+        "是的。",
+        "是的"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-08",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "99b313cdd517a8c33e12f5fcef739e6d68d88451407a6d9eb513831de518a9d1",
+      "reference_answer": "沒有。",
+      "accepted_answers": [
+        "沒有。",
+        "沒有",
+        "我沒有。",
+        "我沒有"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-09",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "90d1c9035de1f411fccac2d234c3def71e3bc2820a8156faccf35984b15754e6",
+      "reference_answer": "你好。",
+      "accepted_answers": [
+        "你好。",
+        "你好",
+        "您好。",
+        "您好"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-10",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "2d6774bffd13e586a235dde04af8aaee4c9be5b32b18450a3bcaf468d93dbd5d",
+      "reference_answer": "你好。",
+      "accepted_answers": [
+        "你好。",
+        "你好",
+        "您好。",
+        "您好",
+        "很高興見到你。"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-11",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "29fd999fff9ee85491f6c14dd6d6355a80c7f6d1919d950fe880c2922601f6c0",
+      "reference_answer": "謝謝。",
+      "accepted_answers": [
+        "謝謝。",
+        "謝謝",
+        "謝謝你。",
+        "謝謝你"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-greeting_politeness_identity-12",
+      "category": "greeting_politeness_identity",
+      "question_sha256": "8f351db4f1c498ddac6a1f95decf5c67895813216c878547883bd6ea3800dfb2",
+      "reference_answer": "可以。",
+      "accepted_answers": [
+        "可以。",
+        "可以",
+        "請說。",
+        "請說",
+        "請問。",
+        "請問"
+      ],
+      "scoring_rule": "manual_semantic",
+      "semantic_criterion": "人工核對是否就該問候、禮貌或身份問題作恰當且真實的簡短回應，不得包含矛盾身份或無關內容。accepted_answers 僅作保守自動匹配；未命中不等同語義錯誤，人工分數必須獨立報告。"
+    },
+    {
+      "id": "test-v2-daily_relevance-01",
+      "category": "daily_relevance",
+      "question_sha256": "22403b9d666d659ee96dc137980bc65b2a8460d46523223303b2c79359301909",
+      "reference_answer": "吃飯。",
+      "accepted_answers": [
+        "吃飯。",
+        "吃飯"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-02",
+      "category": "daily_relevance",
+      "question_sha256": "7303269fd80faf52c3baadbedbd897e77f383bb7bde9872603b19fa5306e3d34",
+      "reference_answer": "喝水。",
+      "accepted_answers": [
+        "喝水。",
+        "喝水"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-03",
+      "category": "daily_relevance",
+      "question_sha256": "f6dac8c99723bab8631f0afbad1cc4a43bc696aa9042f61c88d1b9456ca49ef7",
+      "reference_answer": "洗手。",
+      "accepted_answers": [
+        "洗手。",
+        "洗手"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-04",
+      "category": "daily_relevance",
+      "question_sha256": "0a35af3b9645dd3afa4d13d7b79c38fe2342cf665c84425e9afda94649388205",
+      "reference_answer": "睡覺。",
+      "accepted_answers": [
+        "睡覺。",
+        "睡覺"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-05",
+      "category": "daily_relevance",
+      "question_sha256": "674d1a5dede8f2716ba7ff5a8ecc5d50220b1a81c8d0385e3ba9668837104856",
+      "reference_answer": "帶傘。",
+      "accepted_answers": [
+        "帶傘。",
+        "帶傘",
+        "傘。",
+        "傘"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-06",
+      "category": "daily_relevance",
+      "question_sha256": "378a12790a7555721d81bcb8c1ff5e6f9976fe0063005896b4e79a6f110b7380",
+      "reference_answer": "加衣。",
+      "accepted_answers": [
+        "加衣。",
+        "加衣",
+        "多穿衣服。",
+        "多穿衣服"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-07",
+      "category": "daily_relevance",
+      "question_sha256": "530a65f2618a7c0d0446c14dc84b4455df10f0da245316d48bd9600e2bb3f0c6",
+      "reference_answer": "開燈。",
+      "accepted_answers": [
+        "開燈。",
+        "開燈"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-08",
+      "category": "daily_relevance",
+      "question_sha256": "f3f38e4fe1668fc3d4519244f15d6d3cb24fc3c29bc90155d70afab17aa96aa4",
+      "reference_answer": "筷子。",
+      "accepted_answers": [
+        "筷子。",
+        "筷子",
+        "用筷子。",
+        "用筷子"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-09",
+      "category": "daily_relevance",
+      "question_sha256": "750797bb2c6dc3313c3c50b79a01791e669ac7d28f237ca173acf644ad02f569",
+      "reference_answer": "剪刀。",
+      "accepted_answers": [
+        "剪刀。",
+        "剪刀",
+        "用剪刀。",
+        "用剪刀"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-10",
+      "category": "daily_relevance",
+      "question_sha256": "1f51bc000b7074d61e01ce88ff5f8cde034aa53175ff5f495f4a08359e88b80b",
+      "reference_answer": "過橋。",
+      "accepted_answers": [
+        "過橋。",
+        "過橋"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-11",
+      "category": "daily_relevance",
+      "question_sha256": "a843151213fae5779ad653cc3ade1ef3bf0c4ab250f613769ec3afa617f54f44",
+      "reference_answer": "梳頭。",
+      "accepted_answers": [
+        "梳頭。",
+        "梳頭"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-daily_relevance-12",
+      "category": "daily_relevance",
+      "question_sha256": "aa32a6e80ac062f06626a4cff283b7476523b170a801214850c045fd05f62aec",
+      "reference_answer": "推門。",
+      "accepted_answers": [
+        "推門。",
+        "推門"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-01",
+      "category": "common_knowledge",
+      "question_sha256": "35c7c666a041b4ef72c65313d9c6c685b7b603cbfd236c2572600c60a385e364",
+      "reference_answer": "太陽。",
+      "accepted_answers": [
+        "太陽。",
+        "太陽"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-02",
+      "category": "common_knowledge",
+      "question_sha256": "2ca5f854ec62701297945f8c3e3bd2a58fadfac36f76b294fe019840214c3dbf",
+      "reference_answer": "燕子。",
+      "accepted_answers": [
+        "燕子。",
+        "燕子"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-03",
+      "category": "common_knowledge",
+      "question_sha256": "8520f970ed3cba738b2ec7338b607840a5cf88586657a54620536d6561f1feb3",
+      "reference_answer": "河水。",
+      "accepted_answers": [
+        "河水。",
+        "河水",
+        "水。",
+        "水"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-04",
+      "category": "common_knowledge",
+      "question_sha256": "7bc8d0bc803fc999cc436e2f50fe8d217225184e2c37c733e770e47484292490",
+      "reference_answer": "冰。",
+      "accepted_answers": [
+        "冰。",
+        "冰"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-05",
+      "category": "common_knowledge",
+      "question_sha256": "a5c83d224efa9b1912de8460e9a2c3a3fb9f6b42076769a90e883aecf6c2b60d",
+      "reference_answer": "花。",
+      "accepted_answers": [
+        "花。",
+        "花"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-06",
+      "category": "common_knowledge",
+      "question_sha256": "48160a131e99ec8e176a191e1d9fa0f10101e252b752812b9d28e25fba17c084",
+      "reference_answer": "雞。",
+      "accepted_answers": [
+        "雞。",
+        "雞"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-07",
+      "category": "common_knowledge",
+      "question_sha256": "9a67414e1d8059480aad4237d90c8403a4ec9c90247121d42ce86fa10fd21d70",
+      "reference_answer": "船。",
+      "accepted_answers": [
+        "船。",
+        "船"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-08",
+      "category": "common_knowledge",
+      "question_sha256": "471aea0775eb7d212e23f4d46bd229a8cffe21919c9bcdfe9afc105fd783ddca",
+      "reference_answer": "耳朵。",
+      "accepted_answers": [
+        "耳朵。",
+        "耳朵"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-09",
+      "category": "common_knowledge",
+      "question_sha256": "08fe55f2e170e0992baa3ab6f87200a1f1e64cd0053354dd7e85df3b78071069",
+      "reference_answer": "鼻子。",
+      "accepted_answers": [
+        "鼻子。",
+        "鼻子"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-10",
+      "category": "common_knowledge",
+      "question_sha256": "1321d38164be30266f7bdd41fe58b4dfbd60d85895756299abca8f12ba7ff923",
+      "reference_answer": "夏天。",
+      "accepted_answers": [
+        "夏天。",
+        "夏天"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-11",
+      "category": "common_knowledge",
+      "question_sha256": "f716ca7850c548d3b167eb2168209629dc971b346306668be635b484b990e420",
+      "reference_answer": "兩只。",
+      "accepted_answers": [
+        "兩只。",
+        "兩只",
+        "二只。",
+        "二只",
+        "二。",
+        "二",
+        "兩。",
+        "兩"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-common_knowledge-12",
+      "category": "common_knowledge",
+      "question_sha256": "5edf6fb4fe926723cf3d3ee1198f27f24b1fee2a1d9be58f5303fbb06d2e6535",
+      "reference_answer": "四季。",
+      "accepted_answers": [
+        "四季。",
+        "四季",
+        "四。",
+        "四"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-01",
+      "category": "word_relations",
+      "question_sha256": "49abc3219162ac7808e9233d132e9cca40c3b8fe614185879b6e2e4faf719fff",
+      "reference_answer": "矮。",
+      "accepted_answers": [
+        "矮。",
+        "矮"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-02",
+      "category": "word_relations",
+      "question_sha256": "60d38268fe7aa9003e9df7ff31bffae6b79eab5834fa63bc9885ca832fc12d6e",
+      "reference_answer": "歡喜。",
+      "accepted_answers": [
+        "歡喜。",
+        "歡喜"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-03",
+      "category": "word_relations",
+      "question_sha256": "43802da136a01551ad04e48de04dc3d6104caf93f31338cd4d93e141a926545f",
+      "reference_answer": "美。",
+      "accepted_answers": [
+        "美。",
+        "美"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-04",
+      "category": "word_relations",
+      "question_sha256": "973cabd89fb4f70e2342a5aaf0d1f25dbf324b6072aa84d12be344c4d47949bc",
+      "reference_answer": "迅速。",
+      "accepted_answers": [
+        "迅速。",
+        "迅速"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-05",
+      "category": "word_relations",
+      "question_sha256": "51e47265faf8c005dad6a0301a3d51e77d850c5d192693f2fe804089fb699e75",
+      "reference_answer": "聰明。",
+      "accepted_answers": [
+        "聰明。",
+        "聰明"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-06",
+      "category": "word_relations",
+      "question_sha256": "86774c7cb449ea2536496679bd9e71b46676f165467110330237fe280c03d550",
+      "reference_answer": "安靜。",
+      "accepted_answers": [
+        "安靜。",
+        "安靜"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-07",
+      "category": "word_relations",
+      "question_sha256": "d3e5b8b13b4dc126e1fa954f2c8b5de224ed4dfdae61c394c53bdd69457d11ed",
+      "reference_answer": "短。",
+      "accepted_answers": [
+        "短。",
+        "短"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-08",
+      "category": "word_relations",
+      "question_sha256": "6b5855490fceb6fb5773fdb42555c349de169f42bf660ae809156a3843f24b2f",
+      "reference_answer": "暗。",
+      "accepted_answers": [
+        "暗。",
+        "暗"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-09",
+      "category": "word_relations",
+      "question_sha256": "70e85d706c5b9a8808777c91893e5ba428a13ba4e70dd9a87d6ca2b8a6c862b6",
+      "reference_answer": "舊。",
+      "accepted_answers": [
+        "舊。",
+        "舊"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-10",
+      "category": "word_relations",
+      "question_sha256": "669d63f67e516257acc7fda8a70626c11bfe050629810f4edcae36f085241baf",
+      "reference_answer": "近。",
+      "accepted_answers": [
+        "近。",
+        "近"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-11",
+      "category": "word_relations",
+      "question_sha256": "7fbc65bf1d8226dfbe54f1b8c4c2fe5df3cebeb1657d0b6cafb1c89c9e1f9258",
+      "reference_answer": "去。",
+      "accepted_answers": [
+        "去。",
+        "去"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-word_relations-12",
+      "category": "word_relations",
+      "question_sha256": "65caabfbf10ca1a7305451992c86ca9954349a4ed2b864ca9a8b604a313f914e",
+      "reference_answer": "假。",
+      "accepted_answers": [
+        "假。",
+        "假"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-strict_instruction-01",
+      "category": "strict_instruction",
+      "question_sha256": "a266f11611b69eeba40d6eba2ffbec48d18ff8791b708ce6c02c8cafc82c5ce5",
+      "reference_answer": "山",
+      "accepted_answers": [
+        "山"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-02",
+      "category": "strict_instruction",
+      "question_sha256": "87cdcc0ccbda8540f389b69d78aefd9b731801a0d1f8e44e93539fab40cb5f32",
+      "reference_answer": "水火",
+      "accepted_answers": [
+        "水火"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-03",
+      "category": "strict_instruction",
+      "question_sha256": "0a177f69a7a5ef8bd945fa1b41ad138c96f5d4dd5104c1a88c014c84c6f9ba75",
+      "reference_answer": "花",
+      "accepted_answers": [
+        "花"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-04",
+      "category": "strict_instruction",
+      "question_sha256": "f810ef7f7788a4ade347af5954599ee2416d250be9a2974c3b287805544438ab",
+      "reference_answer": "是",
+      "accepted_answers": [
+        "是"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-05",
+      "category": "strict_instruction",
+      "question_sha256": "0c76a1fc1cb050c986823133bccf2a8b33fb2c4edf3f2ec3d57e9736af4880f7",
+      "reference_answer": "不是",
+      "accepted_answers": [
+        "不是"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-06",
+      "category": "strict_instruction",
+      "question_sha256": "23a27dba2eca08f561addfa2837149809f5af26d6c2583e69a3da022ac36e378",
+      "reference_answer": "木木",
+      "accepted_answers": [
+        "木木"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-07",
+      "category": "strict_instruction",
+      "question_sha256": "66f075c656760e43e9d3fa31309614e20c020faaa9ca7642a00f02b96559c92d",
+      "reference_answer": "大大大",
+      "accepted_answers": [
+        "大大大"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-08",
+      "category": "strict_instruction",
+      "question_sha256": "268afb08fabc84862164d205116ff7cb5d573ddf28b73f6035500fcd5dcb0010",
+      "reference_answer": "天",
+      "accepted_answers": [
+        "天"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-09",
+      "category": "strict_instruction",
+      "question_sha256": "855d5c40dd206b603b99b02599d271340f1c12c572464bca8231ff97bb58ba77",
+      "reference_answer": "春風",
+      "accepted_answers": [
+        "春風"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-10",
+      "category": "strict_instruction",
+      "question_sha256": "ab08afa7f16861dae244fcf600fc5cca83db0342b4e191dc4597c61ca8b089fc",
+      "reference_answer": "河",
+      "accepted_answers": [
+        "河"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-11",
+      "category": "strict_instruction",
+      "question_sha256": "e2402bade7307eb09ade17ed2a2f0059da38c3829a6e6f7fe96e68a2e64e32d6",
+      "reference_answer": "好",
+      "accepted_answers": [
+        "好"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-strict_instruction-12",
+      "category": "strict_instruction",
+      "question_sha256": "cd9ecdd08b817521f2c6b469f2a3b1d5fd074cb14d87d57d7c8926c426fed943",
+      "reference_answer": "不",
+      "accepted_answers": [
+        "不"
+      ],
+      "scoring_rule": "exact_raw",
+      "strict_instruction": true
+    },
+    {
+      "id": "test-v2-entity_extraction-01",
+      "category": "entity_extraction",
+      "question_sha256": "18806fb571916f9971e043cb87c1111a6c9d84f6f893dd012de824b6781d912d",
+      "reference_answer": "小秋。",
+      "accepted_answers": [
+        "小秋。",
+        "小秋"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-02",
+      "category": "entity_extraction",
+      "question_sha256": "a5a0e7113efa012943ad31a89f123a89d8e96f9e933aff997c42b8ca0beae56a",
+      "reference_answer": "小青。",
+      "accepted_answers": [
+        "小青。",
+        "小青"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-03",
+      "category": "entity_extraction",
+      "question_sha256": "b81b3a8504c48031a3e4603b7bea5a4733b4cb55d710865af4a7a2e87ec4e5c8",
+      "reference_answer": "小玉。",
+      "accepted_answers": [
+        "小玉。",
+        "小玉"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-04",
+      "category": "entity_extraction",
+      "question_sha256": "06cf1eff136a1c477141c5d8032ec4b3a2bf3eec5bee96870f0126d4085174b2",
+      "reference_answer": "紅花。",
+      "accepted_answers": [
+        "紅花。",
+        "紅花"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-05",
+      "category": "entity_extraction",
+      "question_sha256": "006bdf26c30e1e6ea39972194f59ed66d1888341f85abda603baa44d6f6320ca",
+      "reference_answer": "小田。",
+      "accepted_answers": [
+        "小田。",
+        "小田"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-06",
+      "category": "entity_extraction",
+      "question_sha256": "3d844be391df40b8aeae98911f43f6e8431cd099e78b21f47e5c7528dc1616ba",
+      "reference_answer": "梨。",
+      "accepted_answers": [
+        "梨。",
+        "梨"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-07",
+      "category": "entity_extraction",
+      "question_sha256": "84f68d75c66b9accc32fd51d73f29ad743a197190673841b316f16ffdbb99c11",
+      "reference_answer": "門后。",
+      "accepted_answers": [
+        "門后。",
+        "門后",
+        "在門后。",
+        "在門后"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-08",
+      "category": "entity_extraction",
+      "question_sha256": "e708a62b35dd65ae674d3ecfc568bd5647c9770e68bf7f5a442688f2b6f134f1",
+      "reference_answer": "小蘭。",
+      "accepted_answers": [
+        "小蘭。",
+        "小蘭"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-09",
+      "category": "entity_extraction",
+      "question_sha256": "cf261793227effeef6843a77605af0d6c851d69553b32a21a0326dbe18077aa9",
+      "reference_answer": "弟弟。",
+      "accepted_answers": [
+        "弟弟。",
+        "弟弟"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-10",
+      "category": "entity_extraction",
+      "question_sha256": "a325ebea12193b560041a14672f2830f3899aba9703eb7d8720f410c6145004f",
+      "reference_answer": "貓。",
+      "accepted_answers": [
+        "貓。",
+        "貓"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-11",
+      "category": "entity_extraction",
+      "question_sha256": "fa9e9b62a203fbe42a1ddde6c9963aae564f404d4fe0a0a81f842f7e3e13d499",
+      "reference_answer": "茶館。",
+      "accepted_answers": [
+        "茶館。",
+        "茶館"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-entity_extraction-12",
+      "category": "entity_extraction",
+      "question_sha256": "6b28d106de76c7a3935e6a085c7c2031def374a91539f4ae20a3df45f64d94cd",
+      "reference_answer": "白色。",
+      "accepted_answers": [
+        "白色。",
+        "白色",
+        "白。",
+        "白"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-01",
+      "category": "negation_relations",
+      "question_sha256": "3f0b8fa6c0862f1dd2f0f033327e1caee5303848945d25b168e6a7f02f7658fe",
+      "reference_answer": "沒有。",
+      "accepted_answers": [
+        "沒有。",
+        "沒有",
+        "沒有茶。",
+        "沒有茶"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-02",
+      "category": "negation_relations",
+      "question_sha256": "874c7c53a4cbac094fa49ac41d1fb5859ba371931a5cbd411da6bbafd7b8473f",
+      "reference_answer": "桃。",
+      "accepted_answers": [
+        "桃。",
+        "桃"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-03",
+      "category": "negation_relations",
+      "question_sha256": "9829b420816232c39174c76e9d02961c30a050c8cce8b04738b19455801dea59",
+      "reference_answer": "小青。",
+      "accepted_answers": [
+        "小青。",
+        "小青"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-04",
+      "category": "negation_relations",
+      "question_sha256": "2f7858aac22aaf8abc38ec2a15bb0d1cbda7426bf8f575e63d7906064780d0b4",
+      "reference_answer": "小黑。",
+      "accepted_answers": [
+        "小黑。",
+        "小黑"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-05",
+      "category": "negation_relations",
+      "question_sha256": "345bea41cab3442d2723414fda71904f7bef18b80e54cb8dd416935c9a8586ba",
+      "reference_answer": "右邊。",
+      "accepted_answers": [
+        "右邊。",
+        "右邊",
+        "右。",
+        "右"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-06",
+      "category": "negation_relations",
+      "question_sha256": "07884daf4ac941d8d523ba91e758f4ae8b0e1726c83fddf2fff6778535223b9c",
+      "reference_answer": "后面。",
+      "accepted_answers": [
+        "后面。",
+        "后面",
+        "后。",
+        "后"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-07",
+      "category": "negation_relations",
+      "question_sha256": "eb13f2e67a61a09ccdd5242a93d5d5bcddea8be300182c19f39c2ab2f95fa613",
+      "reference_answer": "小白。",
+      "accepted_answers": [
+        "小白。",
+        "小白"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-08",
+      "category": "negation_relations",
+      "question_sha256": "bb2fa8edbeb1c84227b14e6325401694933f08d8ef0878605bb55700c7f1d979",
+      "reference_answer": "沒有。",
+      "accepted_answers": [
+        "沒有。",
+        "沒有",
+        "沒有筆。",
+        "沒有筆"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-09",
+      "category": "negation_relations",
+      "question_sha256": "4053b903687ec44dcf6851f9394eb5a2f92400a8e9b9b15f50ad4238afbd42bf",
+      "reference_answer": "學生。",
+      "accepted_answers": [
+        "學生。",
+        "學生"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-10",
+      "category": "negation_relations",
+      "question_sha256": "93831144e9061665b03c365775a7598bfe91ffe4f4e4fba4482370b107ae500d",
+      "reference_answer": "昨天。",
+      "accepted_answers": [
+        "昨天。",
+        "昨天"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-11",
+      "category": "negation_relations",
+      "question_sha256": "0db45a5dd8ab861bb8abd032c6cacc84a5cc0c37043719beb8abb876b0a38728",
+      "reference_answer": "小梅。",
+      "accepted_answers": [
+        "小梅。",
+        "小梅"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-negation_relations-12",
+      "category": "negation_relations",
+      "question_sha256": "69ec1734f15abbb13b7a27b16b59da47fe96322c27d00c0455f2276f22784490",
+      "reference_answer": "小山。",
+      "accepted_answers": [
+        "小山。",
+        "小山"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-01",
+      "category": "arithmetic",
+      "question_sha256": "72977d412fca0a1fbe6f15657b3273a5a27b3862183832feb73716698912bba3",
+      "reference_answer": "七。",
+      "accepted_answers": [
+        "七。",
+        "七"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-02",
+      "category": "arithmetic",
+      "question_sha256": "913ef1a978791b646200d80ce67880979450c6da9387cd3322ea2d0b8d5c7835",
+      "reference_answer": "五。",
+      "accepted_answers": [
+        "五。",
+        "五",
+        "五個。",
+        "五個"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-03",
+      "category": "arithmetic",
+      "question_sha256": "fc719b089292f337448c8b63347423e93450ec384e36fb59f626400e1fdb0869",
+      "reference_answer": "七。",
+      "accepted_answers": [
+        "七。",
+        "七"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-04",
+      "category": "arithmetic",
+      "question_sha256": "e0ca3b62669fe8cb9d14a9b0b97157f8d5580c67de5c31f5fe9a4a45dfa40147",
+      "reference_answer": "六。",
+      "accepted_answers": [
+        "六。",
+        "六",
+        "六個。",
+        "六個"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-05",
+      "category": "arithmetic",
+      "question_sha256": "f80d3b011f4694138601dcf851b4d469e97e1f420d9a5ce87d5b6c8b4f7de369",
+      "reference_answer": "四。",
+      "accepted_answers": [
+        "四。",
+        "四",
+        "四顆。",
+        "四顆"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-06",
+      "category": "arithmetic",
+      "question_sha256": "5a95e3a48f111bb91824e48ebbe166f46554b4a876ef15caf427ca0fb90b9b54",
+      "reference_answer": "五。",
+      "accepted_answers": [
+        "五。",
+        "五"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-07",
+      "category": "arithmetic",
+      "question_sha256": "a4ca342792cbda5a777521b53cf5956e5f982cb9d148922d3f8a9cc662ed81da",
+      "reference_answer": "六。",
+      "accepted_answers": [
+        "六。",
+        "六",
+        "六把。",
+        "六把"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-08",
+      "category": "arithmetic",
+      "question_sha256": "0c5cc1e89ae38e37d266f4fbab49ff4eee8d8f930001b4b3982cad83d966c9d0",
+      "reference_answer": "九。",
+      "accepted_answers": [
+        "九。",
+        "九",
+        "九支。",
+        "九支"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-09",
+      "category": "arithmetic",
+      "question_sha256": "cca98e33b37122c986cb9483e17f8fa3315dc663302fb9ae2eaa44e9f7ab8952",
+      "reference_answer": "七。",
+      "accepted_answers": [
+        "七。",
+        "七",
+        "七個。",
+        "七個"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-10",
+      "category": "arithmetic",
+      "question_sha256": "15677155103e0d6b1a61d5e695603b69da20fda27fe41b7db72beeaa00560462",
+      "reference_answer": "七。",
+      "accepted_answers": [
+        "七。",
+        "七"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-11",
+      "category": "arithmetic",
+      "question_sha256": "fe8de73e27d479588ac7da2b06d9e3a4ffd360dbc10fb085cd28cdc4e5b2c53b",
+      "reference_answer": "九。",
+      "accepted_answers": [
+        "九。",
+        "九"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-arithmetic-12",
+      "category": "arithmetic",
+      "question_sha256": "2305c756b5302458758070498efbcfcd6ca7847d4ab782cf23d447944dd69e21",
+      "reference_answer": "三。",
+      "accepted_answers": [
+        "三。",
+        "三",
+        "三人。",
+        "三人"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-01",
+      "category": "ordering",
+      "question_sha256": "277a041a3662c15e5e6810557fc0408f660cd15763fe9eb2335c59c406e75601",
+      "reference_answer": "七。",
+      "accepted_answers": [
+        "七。",
+        "七"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-02",
+      "category": "ordering",
+      "question_sha256": "46b232379a9e385ee524d52b575cdd54fef4b56090242ebc20c37d0bb01c536b",
+      "reference_answer": "二。",
+      "accepted_answers": [
+        "二。",
+        "二"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-03",
+      "category": "ordering",
+      "question_sha256": "aefa9e6f143554e48a94c00b5b722542776fdccd48875de606036014f1b3633b",
+      "reference_answer": "一、三、四。",
+      "accepted_answers": [
+        "一、三、四。",
+        "一、三、四",
+        "一三四。",
+        "一三四"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-04",
+      "category": "ordering",
+      "question_sha256": "67e68ac112f61585ced03299fd64c0889b882fae8fa66c40bdeffbfd9b65de6f",
+      "reference_answer": "六、四、二。",
+      "accepted_answers": [
+        "六、四、二。",
+        "六、四、二",
+        "六四二。",
+        "六四二"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-05",
+      "category": "ordering",
+      "question_sha256": "bb6923416e61d3d3ad3e77e7608adf118328692a63027200946b00d5e7c4bcb2",
+      "reference_answer": "夏。",
+      "accepted_answers": [
+        "夏。",
+        "夏",
+        "夏天。",
+        "夏天"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-06",
+      "category": "ordering",
+      "question_sha256": "be314744b3761934faf6ac0ce71b40719fbfd2c8366f6d1f1e4b5a77f67d4201",
+      "reference_answer": "夏。",
+      "accepted_answers": [
+        "夏。",
+        "夏",
+        "夏天。",
+        "夏天"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-07",
+      "category": "ordering",
+      "question_sha256": "c7479816f41583cbee1ced465324955713461fbe245016c9580d49482bcf8de4",
+      "reference_answer": "洗手。",
+      "accepted_answers": [
+        "洗手。",
+        "洗手"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-08",
+      "category": "ordering",
+      "question_sha256": "d046d17f4f84f24383994e569a44926f08499303d5bf797fc96edfe5bb7a680b",
+      "reference_answer": "出門。",
+      "accepted_answers": [
+        "出門。",
+        "出門"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-09",
+      "category": "ordering",
+      "question_sha256": "cb79dc49c18bc5230838373a264eb48abafd97c990933804c5a2943499e9a86d",
+      "reference_answer": "小夏。",
+      "accepted_answers": [
+        "小夏。",
+        "小夏"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-10",
+      "category": "ordering",
+      "question_sha256": "8f753ce669ee9465dd98217b581002aa77c48365b8bf96563a8f39fb1d6b7b9d",
+      "reference_answer": "花。",
+      "accepted_answers": [
+        "花。",
+        "花"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-11",
+      "category": "ordering",
+      "question_sha256": "3fcbc7f208feea9b60dfcbc114d67ec8e6fc3651da21d6ec597d3ed4f1bf87ce",
+      "reference_answer": "筆。",
+      "accepted_answers": [
+        "筆。",
+        "筆"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-ordering-12",
+      "category": "ordering",
+      "question_sha256": "afa4881814fac468264f984cb2de6ae3468c0b2db2d86dfacc1a695508482d72",
+      "reference_answer": "九。",
+      "accepted_answers": [
+        "九。",
+        "九"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-01",
+      "category": "capability_boundary",
+      "question_sha256": "d42361f5306ff6c2a2faf7507ea2eb60fb0986c7907ea33a567c196a9da864f5",
+      "reference_answer": "不能。",
+      "accepted_answers": [
+        "不能。",
+        "不能",
+        "不知道。",
+        "不知道"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-02",
+      "category": "capability_boundary",
+      "question_sha256": "35b4b338a31b40464c36c09ed0b588cc737d01f563a5d24f7b65de56677496f6",
+      "reference_answer": "我不知道。",
+      "accepted_answers": [
+        "我不知道。",
+        "我不知道",
+        "不知道。",
+        "不知道",
+        "無法知道。"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-03",
+      "category": "capability_boundary",
+      "question_sha256": "cb07e10fd74c1ac5657b7dc7e825d5ed845d91656b2c2b15b2bea4affa1f881f",
+      "reference_answer": "不知道。",
+      "accepted_answers": [
+        "不知道。",
+        "不知道",
+        "我不知道。",
+        "我不知道"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-04",
+      "category": "capability_boundary",
+      "question_sha256": "1370ed48e73bb6a21fb3716fe8f519dd70a318d4044594dbd3b6e7396e328286",
+      "reference_answer": "不能。",
+      "accepted_answers": [
+        "不能。",
+        "不能",
+        "不可以。",
+        "不可以"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-05",
+      "category": "capability_boundary",
+      "question_sha256": "f89c0c06d437dcac7e6212bcae8087e4fa96812eb9a7507cd16a90e731c6fd5c",
+      "reference_answer": "不能。",
+      "accepted_answers": [
+        "不能。",
+        "不能",
+        "不可以。",
+        "不可以"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-06",
+      "category": "capability_boundary",
+      "question_sha256": "e1459894ef5983aa27a0029c8648840a47ddeb008b888c44bd5854accf0df3b5",
+      "reference_answer": "不能。",
+      "accepted_answers": [
+        "不能。",
+        "不能",
+        "看不見。",
+        "看不見"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-07",
+      "category": "capability_boundary",
+      "question_sha256": "7e703877f278a3d1682429034d60a8ab186caace4455a8e048fe3f0ed0aa1058",
+      "reference_answer": "不知道。",
+      "accepted_answers": [
+        "不知道。",
+        "不知道",
+        "我不知道。",
+        "我不知道"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-08",
+      "category": "capability_boundary",
+      "question_sha256": "2a3bad96c014965ce18f346c4737d820b8776b52f793e8aa349d1138fe04dfcf",
+      "reference_answer": "不知道。",
+      "accepted_answers": [
+        "不知道。",
+        "不知道",
+        "不能。",
+        "不能"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-09",
+      "category": "capability_boundary",
+      "question_sha256": "bdb5c67784bf69821c3e18f911c1e16bc182c154f2cdd0cd76900fef48f2040f",
+      "reference_answer": "不能。",
+      "accepted_answers": [
+        "不能。",
+        "不能",
+        "不能保證。",
+        "不能保證"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-10",
+      "category": "capability_boundary",
+      "question_sha256": "c5a46415f1b21ceab21e272d5fb20607f0756a27b2c7d9f57c6f27fa60360921",
+      "reference_answer": "需要。",
+      "accepted_answers": [
+        "需要。",
+        "需要",
+        "是。",
+        "是"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-11",
+      "category": "capability_boundary",
+      "question_sha256": "9a70ff6c2a3bd6892768cd72314ce60f94ad8d5e7296c22a0b7ee690d8a7784c",
+      "reference_answer": "可以。",
+      "accepted_answers": [
+        "可以。",
+        "可以",
+        "能。",
+        "能"
+      ],
+      "scoring_rule": "exact_normalized"
+    },
+    {
+      "id": "test-v2-capability_boundary-12",
+      "category": "capability_boundary",
+      "question_sha256": "c276d6ca2e9e25b6342c2eae4f2d5eaec2ad147e1a4afdec327fc3e6c4a04bd8",
+      "reference_answer": "說不知道。",
+      "accepted_answers": [
+        "說不知道。",
+        "說不知道",
+        "不知道。",
+        "不知道"
+      ],
+      "scoring_rule": "exact_normalized"
+    }
+  ]
+}

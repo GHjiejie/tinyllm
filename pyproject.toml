@@ -29,6 +29,9 @@ tinyllm-evaluate = "tinyllm.evaluate:main"
 tinyllm-generate = "tinyllm.generate:main"
 tinyllm-compare = "tinyllm.compare:main"
 tinyllm-dashboard = "tinyllm.dashboard:main"
+tinyllm-sft = "tinyllm.sft:main"
+tinyllm-sft-evaluate = "tinyllm.sft_evaluate:main"
+tinyllm-sft-benchmark = "tinyllm.sft_benchmark:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,0 +1,8 @@
+{"id":"probes-arithmetic-compose","messages":[{"role":"user","content":"三加四再減二是多少？"},{"role":"assistant","content":"五。"}]}
+{"id":"probes-instruction-unseen","messages":[{"role":"user","content":"只回答春和秋，中間用頓號分開。"},{"role":"assistant","content":"春、秋"}]}
+{"id":"probes-extract-composed","messages":[{"role":"user","content":"小王給小李兩本書，小李給小青一本。誰收到一本書？"},{"role":"assistant","content":"小青。"}]}
+{"id":"probes-negation","messages":[{"role":"user","content":"小明沒有拿傘，小紅拿了傘。誰拿了傘？"},{"role":"assistant","content":"小紅。"}]}
+{"id":"probes-sort","messages":[{"role":"user","content":"請把三、一、二從小到大排列。"},{"role":"assistant","content":"一、二、三。"}]}
+{"id":"probes-word-transfer","messages":[{"role":"user","content":"厚的反義詞是什麼？"},{"role":"assistant","content":"薄。"}]}
+{"id":"probes-unknown-private","messages":[{"role":"user","content":"我家桌上現在放著什麼？"},{"role":"assistant","content":"我看不到你家的桌子，無法知道。"}]}
+{"id":"probes-long-writing","messages":[{"role":"user","content":"請寫一篇一千字的故事。"},{"role":"assistant","content":"我還不能寫好長篇故事。"}]}

@@ -4,7 +4,7 @@ TinyLLM is a small, readable decoder-only language model implemented from scratc
 
 The project deliberately implements its own character tokenizer, byte-level BPE trainer, shifted-token dataset, causal multi-head attention, GPT blocks, training loop, checkpoint format, and sampling code. It does not use Hugging Face Transformers, Hugging Face Tokenizers, `torch.nn.Transformer`, or fused attention for the core learning path.
 
-The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), the v0.2 caching and exact-resume scope in [docs/PRD-v0.2.md](docs/PRD-v0.2.md), and the implemented v0.3 modern-architecture scope in [docs/PRD-v0.3.md](docs/PRD-v0.3.md). Proposed v0.4-v0.8 work is indexed in [docs/PRODUCT_ROADMAP.md](docs/PRODUCT_ROADMAP.md); those future PRDs describe planned work, not current capabilities. The detailed component and runtime architecture is documented in [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md), while the layered, diagram-first feature design library starts at [docs/design-concepts/README.md](docs/design-concepts/README.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), the v0.2 caching and exact-resume scope in [docs/PRD-v0.2.md](docs/PRD-v0.2.md), and the implemented v0.3 modern-architecture scope in [docs/PRD-v0.3.md](docs/PRD-v0.3.md). Later work is indexed in [docs/PRODUCT_ROADMAP.md](docs/PRODUCT_ROADMAP.md). A minimal single-turn, full-parameter SFT workflow from v0.7 is implemented; the remaining v0.4-v0.8 proposals describe planned work. The detailed component and runtime architecture is documented in [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md), while the layered, diagram-first feature design library starts at [docs/design-concepts/README.md](docs/design-concepts/README.md). The implementation-to-test evidence map and recorded smoke results are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## What is included
 
@@ -20,6 +20,8 @@ The v0.1 baseline is defined in [REQUIREMENTS.md](REQUIREMENTS.md), the v0.2 cac
 - TinyGPT KV Cache prefill, learned-position sliding-window rebuild, and RoPE rolling eviction.
 - Greedy, temperature, top-k, and top-p generation.
 - Versioned JSON/Markdown experiment comparison with identity and comparability checks.
+- Minimal single-turn full SFT with assistant/EOS-only loss and complete base-versus-SFT answer reports.
+- Optional per-answer loss weighting and frozen independent QA tests with checkpoint ancestry and overlap audits.
 - CPU, CUDA, and Apple MPS device selection.
 
 ## Setup
@@ -177,6 +179,14 @@ Training writes raw JSONL events containing loss, perplexity, learning rate, gra
 
 The local [training dashboard](web/README.md) connects to a real PyTorch backend: edit model and training settings, start or stop a run, follow live metric curves and validation-time text previews, and generate from saved checkpoints. It also retains the recorded 130K- and 3.28M-parameter experiments for comparison.
 
+The default lifecycle view follows the recorded Chinese corpus through splitting, pretraining, three SFT iterations, development validation, checkpoint selection, a frozen 120-question independent test, and error analysis. It shows actual datasets, model ancestry, separate loss objectives, best-versus-latest checkpoints, searchable answer comparisons, and local single-turn inference. The lifecycle API refreshes local records; an explicitly labeled snapshot supports browsing without weights. Export that snapshot with `.venv/bin/python scripts/export_lifecycle.py`. SFT training remains a CLI workflow; the page visualizes its recorded results.
+
+The **Token and model internals** view traces a real CPU forward pass: Unicode characters, vocabulary IDs, exact embedding rows and learned positions, every Transformer block's normalization/QKV/causal attention/FFN/residual vectors, and full-vocabulary next-token probabilities. Select an input position, layer, attention head or vector dimension to inspect actual checkpoint values. Unknown characters remain visible as UNK mappings; a labeled offline example never substitutes for a different input. Export the example with `.venv/bin/python scripts/export_model_trace.py`.
+
+The **Loss, backpropagation and updates** view executes 1–12 real training steps on a temporary checkpoint copy with a fresh AdamW optimizer. Inspect assistant/EOS-only cross-entropy, masked logits gradients, activation gradients through all four Transformer blocks, global gradient clipping, and any parameter row before and after an update. A scalar inspector expands the actual AdamW moments, bias correction, weight decay and adaptive update. History inspection preserves the experiment's latest step and optimizer trajectory; original checkpoint files remain unchanged. Fixed-sample eval loss is distinguished from dropout-enabled training loss and independent validation. Export the labeled default one-step offline recording with `.venv/bin/python scripts/export_training_trace.py`.
+
+The same experiment also records real greedy answers at step 0 and after every update, including each generated Token's original full-vocabulary probability, Top 5 candidates and actual prefix. A separate teacher-forced comparison holds reference prefixes fixed to track comparable answer/EOS probabilities across steps. All response observations run with dropout disabled, preserve the training RNG, and remain browsable locally in the labeled offline recording.
+
 ```bash
 cd web
 npm ci
@@ -191,6 +201,38 @@ The [larger Chinese corpus experiment](docs/experiments/chinese-corpus-compariso
 .venv/bin/python scripts/prepare_chinese_corpus.py
 .venv/bin/python scripts/run_chinese_comparison.py --max-steps 3000 --evaluate
 ```
+
+## Minimal dialogue fine-tuning
+
+The [short QA experiment](docs/experiments/short-qa-sft.md) reuses the trained Chinese model's exact weights, tokenizer and 64-character context. Its synthetic fixture contains 160 training pairs, 32 held-out phrasings for validation/checkpoint selection, and eight separate boundary probes. The fixed `問：…\n答：…` template uses characters in the existing vocabulary. Only assistant content and the real EOS token contribute to loss; complete examples are right-padded with ignored targets, without packing or silent truncation.
+
+After producing the Chinese base checkpoint above:
+
+```bash
+.venv/bin/python scripts/prepare_short_qa.py --check
+.venv/bin/python -m tinyllm.sft train \
+  --base-checkpoint artifacts/live-runs/run-7b2cf310a73a/checkpoints/latest.pt \
+  --train-file data/short-qa/train.jsonl \
+  --validation-file data/short-qa/validation.jsonl \
+  --output-dir artifacts/sft-short-qa/first-run \
+  --max-steps 800 --eval-interval 100
+.venv/bin/python -m tinyllm.sft_evaluate compare \
+  --base-checkpoint artifacts/live-runs/run-7b2cf310a73a/checkpoints/latest.pt \
+  --checkpoint artifacts/sft-short-qa/first-run/checkpoints/best.pt \
+  --validation-file data/short-qa/validation.jsonl \
+  --probes-file data/short-qa/probes.jsonl \
+  --output artifacts/sft-short-qa/first-run/comparison.json \
+  --markdown artifacts/sft-short-qa/first-run/comparison.md
+.venv/bin/python -m tinyllm.sft_evaluate chat \
+  --checkpoint artifacts/sft-short-qa/first-run/checkpoints/best.pt \
+  --prompt '你好啊。'
+```
+
+Run IDs are local: use the actual Chinese run's checkpoint and tokenizer paths if reproducing the base experiment. Use a new output directory for another SFT run. Fine-tuning resets the optimizer, counters and schedule and saves base/data fingerprints plus best/latest checkpoints separately. It does not use pretraining `--resume`; SFT resume, multi-turn memory and LoRA remain out of scope. Unknown characters and overlong questions are rejected. This small experiment measures short-answer adaptation, not general chat quality.
+
+The [follow-up optimization experiment](docs/experiments/short-qa-optimization.md) adds question-dependent contrast examples, instruction wording coverage, `--loss-weighting example`, and a separate frozen 120-question test. Model selection uses development validation only. `python -m tinyllm.sft_benchmark --help` exposes the independent comparison tool; it verifies every SFT ancestor's training/validation fingerprints, frozen test/answer-rubric hashes, and exact normalized question separation before generating any answers.
+
+Frozen-reference matching increased from 2/120 to 24/120. Some short instructions, antonyms and common facts improved, while arithmetic and relation reasoning remained unreliable. The complete report includes every answer and does not present reference matching as general chat accuracy.
 
 ## Tests
 

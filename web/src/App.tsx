@@ -36,6 +36,9 @@ import GenerationLab from "./components/GenerationLab";
 import LiveTrainingPanel from "./components/LiveTrainingPanel";
 import LiveRunComparison from "./components/LiveRunComparison";
 import CommonEvaluation from "./components/CommonEvaluation";
+import LifecycleDashboard from "./components/LifecycleDashboard";
+import ModelTraceExplorer from "./components/ModelTraceExplorer";
+import TrainingStepExplorer from "./components/TrainingStepExplorer";
 import { usePlayback } from "./hooks/usePlayback";
 import {
   compact,
@@ -53,6 +56,12 @@ const metrics: { id: Metric; name: string }[] = [
   { id: "gradientNorm", name: "梯度范数" },
   { id: "memory", name: "设备内存" },
 ];
+
+function currentSection() {
+  const anchor = window.location.hash.slice(1);
+  if (anchor.startsWith("step-")) return "training-step";
+  return anchor.startsWith("trace-") ? "model-trace" : anchor || "lifecycle";
+}
 
 function downloadData(data: ExperimentData) {
   const url = URL.createObjectURL(
@@ -188,7 +197,12 @@ function Dashboard({
   );
   const [metric, setMetric] = useState<Metric>("loss");
   const [compare, setCompare] = useState(false);
-  const [section, setSection] = useState("overview");
+  const [section, setSection] = useState(currentSection);
+  useEffect(() => {
+    const updateSection = () => setSection(currentSection());
+    window.addEventListener("hashchange", updateSection);
+    return () => window.removeEventListener("hashchange", updateSection);
+  }, []);
   const [corpusTab, setCorpusTab] = useState<"train" | "validation">("train");
   const selectedRun =
     data.runs.find((run) => run.id === selectedRunId) ?? data.runs[0];
@@ -234,6 +248,9 @@ function Dashboard({
       run.tokenizerFingerprint === selectedRun.tokenizerFingerprint,
   );
   const navigation = [
+    { id: "lifecycle", label: "完整训练周期", icon: Layers3 },
+    { id: "model-trace", label: "Token 与模型内部", icon: Braces },
+    { id: "training-step", label: "损失、反传与更新", icon: TrendingDown },
     { id: "overview", label: "实验概览", icon: LayoutDashboard },
     { id: "live-training", label: "训练工作台", icon: FlaskConical },
     { id: "live-generation", label: "文本生成", icon: Sparkles },
@@ -246,7 +263,7 @@ function Dashboard({
   return (
     <div className="workspace">
       <aside className="sidebar">
-        <a href="#overview" className="brand" aria-label="TinyLLM 实验概览">
+        <a href="#lifecycle" className="brand" aria-label="TinyLLM 完整训练周期">
           <span className="brand-mark">
             <Waves size={22} strokeWidth={2.5} />
           </span>
@@ -291,7 +308,7 @@ function Dashboard({
           <div className="sidebar-guide">
             <BookOpen size={19} />
             <strong>让每一步学习都可见</strong>
-            <p>从原始文本到模型续写，观察一条完整的语言模型链路。</p>
+            <p>从语料准备到独立测试，追踪每轮训练的真实结果。</p>
             <a href="#data" onClick={() => setSection("data")}>
               了解实验数据 <ArrowUpRight size={13} />
             </a>
@@ -312,7 +329,7 @@ function Dashboard({
             <ChevronRight size={13} />
             <span>TinyLLM</span>
             <ChevronRight size={13} />
-            <strong>实验概览</strong>
+            <strong>{navigation.find((item) => item.id === section)?.label ?? "完整训练周期"}</strong>
           </div>
           <div className="topbar-actions">
             <span className="hardware-chip">
@@ -329,7 +346,8 @@ function Dashboard({
                 <strong>关于这些数据</strong>
                 <p>
                   训练工作台连接本地 PyTorch 后端，可配置和启动真实训练。
-                  下方的历史实验保留两次训练快照；历史回放只改变记录的展示进度。
+                  完整训练周期读取本地训练产物，后端离线时展示记录快照。
+                  下方的历史回放只改变记录的展示进度。
                 </p>
               </div>
             </details>
@@ -349,6 +367,22 @@ function Dashboard({
               </button>
             </div>
           )}
+          <LifecycleDashboard
+            onOpenTraining={() => {
+              setSection("live-training");
+              window.location.hash = "live-training";
+              document.getElementById("live-training")?.scrollIntoView({
+                behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                  ? "instant"
+                  : "smooth",
+                block: "start",
+              });
+            }}
+          />
+
+          <ModelTraceExplorer />
+          <TrainingStepExplorer />
+
           <section className="page-heading" id="overview">
             <div>
               <div className="eyebrow">
@@ -658,11 +692,11 @@ function Dashboard({
               </button>
             </div>
             <div className="playback-timeline">
-              <label className="visually-hidden" htmlFor="training-step">
+              <label className="visually-hidden" htmlFor="training-playback-step">
                 训练步数
               </label>
               <input
-                id="training-step"
+                id="training-playback-step"
                 type="range"
                 min={1}
                 max={maxStep}

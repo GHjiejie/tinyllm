@@ -1,6 +1,6 @@
 # TinyLLM 产品版本路线
 
-> 本文是版本范围和依赖关系的总索引。已实现能力以验证记录为准；v0.4–v0.8 均为待评审提案，不代表当前源码已经支持。
+> 本文是版本范围和依赖关系的总索引。已实现能力以验证记录为准；v0.7 已提前实现最小单轮全参数 SFT，其余 v0.4–v0.8 范围仍为待评审提案。
 
 ## 1. 路线状态
 
@@ -12,7 +12,7 @@
 | v0.4 | 单机训练效率 | 待评审 | [PRD-v0.4.md](PRD-v0.4.md) | 梯度累积、AMP、compile、profiler、benchmark |
 | v0.5 | 可扩展数据 | 待评审 | [PRD-v0.5.md](PRD-v0.5.md) | 文档源、流式分片缓存、packing/mask、可恢复 sampler |
 | v0.6 | 高性能 Attention | 待评审 | [PRD-v0.6.md](PRD-v0.6.md) | educational/SDPA 双后端、能力路由、shape benchmark |
-| v0.7 | 监督微调 | 待评审 | [PRD-v0.7.md](PRD-v0.7.md) | SFT schema、chat template、assistant loss、LoRA |
+| v0.7 | 监督微调 | 部分实现：单轮全参数 SFT | [PRD-v0.7.md](PRD-v0.7.md) | 已实现单轮 schema、固定模板、assistant/EOS loss、完整生成对比；LoRA 等其余范围待实现 |
 | v0.8 | 推理服务 | 待评审 | [PRD-v0.8.md](PRD-v0.8.md) | HTTP/SSE、请求隔离、动态 batch、资源与延迟指标 |
 
 ## 2. 依赖关系
@@ -34,6 +34,8 @@ flowchart LR
 ```
 
 版本建议按顺序发布，但需求评审和独立原型可以提前进行。不得为了提前实现后续版本而绕开前置版本的数据、身份或正确性契约。
+
+当前单轮 SFT 是独立的最小流程：不依赖未来的 packing、SDPA 或 LoRA，保留完整会话边界、显式监督 mask、冻结 Tokenizer 和 base/data/template 指纹。见[实际短问答实验](experiments/short-qa-sft.md)。
 
 ## 3. 每版唯一主要复杂度
 
